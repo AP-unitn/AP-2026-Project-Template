@@ -1,50 +1,63 @@
-# Project Template
+# Rustein Island
 
-This repository is a template for **group and individual contributions** for the Advanced Programming course project, A.Y. 2026/2027.
+Group project for the **Advanced Programming** course (A.Y. 2026/2027), implementing the Archipelago game ecosystem in Rust.
 
-## Getting Started
+**Group Name:** Rustein Island
 
-This repository **must be forked**.
-Do not create a new repository from scratch.
-You can rename the fork afterward if desired.
+## Components
 
-When initializing a library or binary crate, you must add the following crate-level attributes to the crate root:
+| Component | Crate | Description | Status | Contributors |
+| :--- | :--- | :--- | :--- | :--- |
+| **Chart** | [`rustein-island-chart`](crates/chart) | Deterministic Archipelago game engine | Work in progress | Giorgio Bignotti |
+| **Admiralty** | [`rustein-island-admiralty`](crates/admiralty) | Authoritative referee | Not started | — |
+| **Ship** | [`rustein-island-ship`](crates/ship) | Autonomous ship | Not started | — |
+| **Islands** | [`rustein-island-islands`](crates/islands) | Island implementations | Not started | — |
+| **Cartographer** | [`rustein-island-cartographer`](crates/cartographer) | Privileged spectator and interactive game controller | Not started | — |
+| **Harness** | [`rustein-island-harness`](crates/harness) | Harness wiring Chart, Admiralty, Ships, Islands, and optional Cartographer | Not started | — |
 
-- For a library crate, add them to `src/lib.rs`.
-- For a binary crate, add them to `src/main.rs`.
+## Workspace Structure
 
+```text
+rustein-island/
+├── Cargo.toml                  # Workspace definition
+└── crates/
+    ├── chart/                  # Deterministic Archipelago game engine
+    ├── admiralty/              # Authoritative referee
+    ├── ship/                   # Autonomous ship
+    ├── islands/                # Island implementations
+    ├── cartographer/           # Privileged spectator and interactive controller
+    └── harness/                # Integration binary wiring all components
 ```
-#![deny(unsafe_code)]
-#![deny(clippy::pedantic)]
+
+## Building & Checking
+
+This workspace uses Rust 2024 edition and shares common types from `ap-2026-common-code`.
+
+```bash
+# Build all workspace crates
+cargo build --workspace
+
+# Run tests across the workspace
+cargo test --workspace
+
+# Run Clippy with pedantic lints
+cargo clippy --workspace --all-targets -- -W clippy::pedantic -D warnings
+
+# Check formatting
+cargo fmt --all -- --check
 ```
 
-These rules are part of the project's coding standards and must be present from the beginning of development.
+## Coding Standards & Repository Rules
 
-## README Requirements
+These principles are enforced across the repository:
 
-You may modify this `README.md` to document your project.
-At a minimum, clearly specify:
-
-* The **group name**.
-* Which **component(s)** your repository implements.
-* Who **contributed to which component(s)**.
-
-Feel free to add any additional information that helps explain the project, its structure, or how to use it.
-
-## AGENTS.md
-
-You can modify `AGENTS.md`, but the current content must be kept as is.
-
-## CLAUDE.md
-
-`CLAUDE.md` must import `@AGENTS.md` at the top.
-Do not remove it.
-
-## Rules for code in this repository
-
-These are the project's coding principles, and here they are enforced rather than encouraged.
-
+- **Crate-level attributes:** Every crate root (`src/lib.rs` or `src/main.rs`) must include:
+  ```rust
+  #![deny(unsafe_code)]
+  #![deny(clippy::pedantic)]
+  ```
 - **No `unsafe`.**
-- **No undocumented panics.** If a function can panic, say so in its doc comment and say when. Most things in here should not panic at all.
-- **rustfmt.** Configure your editor.
-- Before committing, `cargo fmt --all` must pass. If it does not pass, and the latest commit is not authored by the current user, make a single commit: `style: format code`.
+- **No undocumented panics.** If a function can panic, document it in its doc comment and specify when.
+- **Document public items.** Every public item carries a doc comment describing what it guarantees.
+- **Formatting:** Configure `rustfmt` in your editor. Before committing, `cargo fmt --all` must pass. If it does not pass and the latest commit is not authored by the current user, make a single commit: `style: format code`.
+- **Agent configuration:** Existing rules in [`AGENTS.md`](AGENTS.md) must be kept intact, and [`CLAUDE.md`](CLAUDE.md) must keep `@AGENTS.md` at the top.
