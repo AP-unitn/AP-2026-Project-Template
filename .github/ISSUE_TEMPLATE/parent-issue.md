@@ -12,6 +12,3 @@ assignees: ""
 ## Specification Reference
 <!-- Sections of main.md / protocol.pdf -->
 
-## Sub-issues
-<!-- Link sub-issues on GitHub here -->
-- [ ] ...
