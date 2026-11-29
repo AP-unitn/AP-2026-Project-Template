@@ -21,7 +21,7 @@ enum RouteStep {
     Hold,
 }
 
-#[expect(dead_code, reason = "Routing is not yet called")]
+#[cfg_attr(not(test), expect(dead_code, reason = "Routing is not yet called"))]
 fn shortest_path(
     map: &impl Map,
     start: Cell,
@@ -96,4 +96,74 @@ fn shortest_path(
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use geometry::DefaultMap;
+
+    const MAP_RADIUS: u32 = 16;
+    const ISLANDS: [(Cell, Terrain); 3] = [
+        (Cell { q: -1, r: 1 }, Terrain::Island(IslandId(1))),
+        (Cell { q: 1, r: 2 }, Terrain::Island(IslandId(2))),
+        (Cell { q: -3, r: 4 }, Terrain::Island(IslandId(3))),
+    ];
+    const START_ROUND: Round = 1;
+    const LAST_ROUND: Round = 69;
+    const SEED: Seed = 1001;
+
+    /// Map of radius [`MAP_RADIUS`]: clear water everywhere
+    /// except the single-cell islands in [`ISLANDS`]
+    fn test_map() -> DefaultMap {
+        let origin = Cell { q: 0, r: 0 };
+
+        DefaultMap::try_new(
+            MAP_RADIUS,
+            origin.disc(MAP_RADIUS).map(|cell| {
+                let terrain = ISLANDS
+                    .iter()
+                    .find(|(island, _)| *island == cell)
+                    .map_or(Terrain::Clear, |(_, terrain)| *terrain);
+                (cell, terrain)
+            }),
+        )
+        .expect("test map should be valid")
+    }
+
+    #[test]
+    fn starting_adjacent_to_island() {
+        let map = test_map();
+        // start cell (0, 0) is adjacent to ISLANDS[0].0,
+        // with coordinates (-1, 1) (its south-west neighbour)
+        let start = Cell { q: 0, r: 0 };
+
+        assert_eq!(
+            shortest_path(&map, start, IslandId(1), START_ROUND, LAST_ROUND, SEED),
+            Some(vec![])
+        );
+    }
+
+    #[test]
+    fn starting_from_land() {
+        let map = test_map();
+        // start on the island cell itself
+        let start = ISLANDS[0].0;
+
+        assert_eq!(
+            shortest_path(&map, start, IslandId(1), START_ROUND, LAST_ROUND, SEED),
+            None
+        );
+    }
+
+    #[test]
+    fn starting_from_out_of_bounds() {
+        let map = test_map();
+        let start = Cell { q: 1001, r: 1001 };
+
+        assert_eq!(
+            shortest_path(&map, start, IslandId(1), START_ROUND, LAST_ROUND, SEED),
+            None
+        );
+    }
 }
