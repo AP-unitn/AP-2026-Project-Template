@@ -1,7 +1,8 @@
 //! Ship's routing algorithm.
 
 use geometry::{Cell, Direction, Map, Terrain};
-use shared::{Round, Seed};
+use shared::{IslandId, Round, Seed};
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
 use wind::wind_at;
 
@@ -24,7 +25,7 @@ enum RouteStep {
 fn shortest_path(
     map: &impl Map,
     start: Cell,
-    goals: &[Cell],
+    target: IslandId,
     start_round: Round,
     last_round: Round,
     weather_seed: Seed,
@@ -38,7 +39,11 @@ fn shortest_path(
     let mut queue = VecDeque::from([start_state]);
 
     while let Some((cell, round)) = queue.pop_front() {
-        if goals.contains(&cell) {
+        if cell
+            .neighbours()
+            .iter()
+            .any(|&neighbour| map.terrain(neighbour) == Some(Terrain::Island(target)))
+        {
             let mut route = Vec::new();
             let mut current_state = (cell, round);
 
@@ -84,8 +89,8 @@ fn shortest_path(
 
         let wait_state = (cell, next_round);
 
-        if let std::collections::hash_map::Entry::Vacant(e) = predecessors.entry(wait_state) {
-            e.insert((cell, round));
+        if let Entry::Vacant(entry) = predecessors.entry(wait_state) {
+            entry.insert((cell, round));
             queue.push_back(wait_state);
         }
     }
