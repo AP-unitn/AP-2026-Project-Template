@@ -131,6 +131,67 @@ mod tests {
         .expect("test map should be valid")
     }
 
+    /// Helper function to assert a path
+    /// yielded by [`shortest_path`] is correct.
+    #[track_caller]
+    fn assert_valid_route(
+        map: &impl Map,
+        start: Cell,
+        target: IslandId,
+        start_round: Round,
+        last_round: Round,
+        weather_seed: Seed,
+        route: &[RouteStep],
+    ) {
+        let mut curr_cell = start;
+        let mut curr_round = start_round;
+
+        for step in route {
+            let wind = wind_at(weather_seed, curr_round);
+
+            match step {
+                RouteStep::Move(next) => {
+                    // find direction d such that cell.neighbour(d) == *next
+                    // (if it doesn't exist, next is not a neighbour, thus the function panics).
+                    let direction = DIRECTIONS
+                        .iter()
+                        .find(|&dir| curr_cell.neighbour(*dir) == *next)
+                        .unwrap_or_else(|| panic!("{next:?} is not a neighbour of {curr_cell:?}"));
+
+                    assert_eq!(
+                        map.terrain(*next),
+                        Some(Terrain::Clear),
+                        "cell {next:?} is not clear water"
+                    );
+
+                    assert_ne!(
+                        wind.relative_angle(*direction),
+                        3,
+                        "move against the wind at round {curr_round}"
+                    );
+
+                    curr_cell = *next;
+                }
+
+                RouteStep::Hold => {
+                    // the cell doesn't change.
+                }
+            }
+
+            curr_round += 1;
+        }
+
+        assert!(
+            curr_cell
+                .neighbours()
+                .iter()
+                .any(|cell| map.terrain(*cell) == Some(Terrain::Island(target))),
+            "last cell is not neighbouring the goal"
+        );
+
+        assert!(curr_round <= last_round + 1, "exceed round threshold");
+    }
+
     #[test]
     fn starting_adjacent_to_island() {
         let map = test_map();
@@ -165,5 +226,17 @@ mod tests {
             shortest_path(&map, start, IslandId(1), START_ROUND, LAST_ROUND, SEED),
             None
         );
+    }
+
+    #[test]
+    fn route_to_distant_island_is_valid() {
+        let map = test_map();
+        let start = Cell { q: 0, r: 0 };
+        let target = IslandId(3);
+
+        let route = shortest_path(&map, start, target, START_ROUND, LAST_ROUND, SEED)
+            .expect("a route to island 3 should exist");
+
+        assert_valid_route(&map, start, target, START_ROUND, LAST_ROUND, SEED, &route);
     }
 }
