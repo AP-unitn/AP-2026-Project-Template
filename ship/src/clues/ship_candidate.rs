@@ -1,6 +1,7 @@
 use common_clues::Clue;
 use geometry::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Deref;
 
 #[derive(Clone)]
 pub(crate) struct ShipCandidates {
@@ -25,9 +26,9 @@ impl ShipCandidates {
         s
     }
 
-    pub(crate) fn reliability(&self) -> u32 {
+    fn reliability(&self) -> u32 {
         //fiducia piena da 100
-        100 / (1 + self.refuted)
+        100 / (self.refuted.saturating_add(1))
     }
 
     pub(crate) fn score(&self, cell: Cell) -> u32 {
@@ -47,7 +48,8 @@ impl ShipCandidates {
             return None;
         }
 
-        Some((candidates.len() as u32 / count as u32).ilog2())
+        //suggested by AI to take the log2
+        Some((candidates.len() as u32 / count as u32).ilog2() + 1)
     }
 
     pub(crate) fn update_candidates(&mut self, new_candidates: &BTreeSet<Cell>) {
@@ -57,10 +59,13 @@ impl ShipCandidates {
         let before = self.clues.len();
         let cells = &self.weighted_candidates;
         //controlla che con le nuove celle verificate si scoprano indizi falsi.
+        //teniamo tutti gli indizi che soddisfano ancora almeno una cella.
         self.clues.retain(|clue, _| cells.keys().any(|&c| clue.holds(c)));
-        let newly_refuted = u32::try_from(before - self.clues.len()).unwrap_or(u32::MAX);
 
-        self.refuted += newly_refuted;
+        //incrementiamo gli indizi falsi in base a quanti Clue sono stati tolti dal vettore di
+        //Clue credibili.
+        let newly_refuted = u32::try_from(before - self.clues.len()).unwrap_or(u32::MAX);
+        self.refuted += self.refuted.saturating_add(newly_refuted);
     }
 
     pub(crate) fn add_clue(&mut self, clue: Clue, candidates: &BTreeSet<Cell>) -> bool {
@@ -70,7 +75,7 @@ impl ShipCandidates {
 
         let Some(weight) = Self::clue_weight(&clue, candidates) else {
             //se il peso dell'indizio è None allora è falso
-            self.refuted += 1;
+            self.refuted = self.refuted.saturating_add(1);
             return false;
         };
 
@@ -83,5 +88,18 @@ impl ShipCandidates {
             }
         }
         true
+    }
+
+    pub(crate) fn lied(&self) -> bool {
+        self.refuted > 0
+    }
+
+    pub(crate) fn scored_cells(&self) -> BTreeMap<Cell, u32> {
+        //per ogni chiave mappa la chiave alla tupla con lo score compreso di affidabilità
+        self.weighted_candidates.keys().map(|&c| (c, self.score(c))).collect()
+    }
+
+    pub(crate) fn supports(&self, cell: Cell) -> bool {
+        self.weighted_candidates.get(&cell).unwrap_or(&0) != &0
     }
 }
