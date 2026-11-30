@@ -430,4 +430,23 @@ mod tests {
         // of `shortest_path()` doesn't let the ship navigate on rocks.
         assert_eq!(route, None, "island surrounded by rocks should be unreachable");
     }
+
+    #[test]
+    fn route_to_cell_with_wind_takes_one_step() {
+        let map = test_map(&[]);
+
+        let wind = wind_at(SEED, START_ROUND);
+
+        let start = Cell { q: 0, r: 0 };
+        let goal_cell = start.neighbour(wind);
+
+        let route = shortest_path(&map, start, |cell| cell == goal_cell, START_ROUND, LAST_ROUND, SEED)
+            .expect("a route to the goal cell should exist");
+
+        assert_eq!(
+            route,
+            vec![RouteStep::Move(goal_cell)],
+            "with the wind, a cell next to the start is one move away"
+        );
+    }
 }
