@@ -239,4 +239,59 @@ mod tests {
 
         assert_valid_route(&map, start, target, START_ROUND, LAST_ROUND, SEED, &route);
     }
+
+    #[test]
+    fn route_upwind_takes_two_steps() {
+        let wind = wind_at(SEED, START_ROUND);
+
+        let upwind = DIRECTIONS
+            .iter()
+            .find(|direction| direction.relative_angle(wind) == 3)
+            .expect("a direction against the wind should always exist");
+
+        let start = Cell { q: 0, r: 0 };
+        // ensure island is upwind, so place island
+        // two cells in upwind direction
+        let island = start.neighbour(*upwind).neighbour(*upwind);
+        let target = IslandId(1);
+        let special = [(island, Terrain::Island(target))];
+
+        let map = test_map(&special);
+
+        let route = shortest_path(&map, start, target, START_ROUND, LAST_ROUND, SEED)
+            .expect("a route to island 1 should exist");
+
+        assert_valid_route(&map, start, target, START_ROUND, LAST_ROUND, SEED, &route);
+
+        // the only mooring cell one step away is start + upwind, and that move is
+        // shut in the first round, so one step is not enough. The wind turns at most
+        // one step per round, so in the second round at least one of these stays
+        // open: hold then move upwind, or the two side moves (upwind - 1, upwind + 1)
+        // in either order: exactly two steps.
+        assert_eq!(route.len(), 2);
+    }
+
+    #[test]
+    fn route_with_wind_takes_one_step() {
+        let wind = wind_at(SEED, START_ROUND);
+
+        let start = Cell { q: 0, r: 0 };
+
+        let island = start.neighbour(wind).neighbour(wind);
+        let target = IslandId(1);
+        let special = [(island, Terrain::Island(target))];
+
+        let map = test_map(&special);
+
+        let route = shortest_path(&map, start, target, START_ROUND, LAST_ROUND, SEED)
+            .expect("a route to island 1 should exist");
+
+        assert_valid_route(&map, start, target, START_ROUND, LAST_ROUND, SEED, &route);
+
+        assert_eq!(
+            route,
+            vec![RouteStep::Move(start.neighbour(wind))],
+            "with the wind, a single direct move should reach the island"
+        );
+    }
 }
