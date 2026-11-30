@@ -151,6 +151,27 @@ mod tests {
         .expect("test map should be valid")
     }
 
+    /// Map with island 1 two cells upwind of the origin in [`START_ROUND`].
+    /// Returns the map, the start cell (the origin) and the target island.
+    fn upwind_setup() -> (DefaultMap, Cell, IslandId) {
+        let wind = wind_at(SEED, START_ROUND);
+
+        let upwind = DIRECTIONS
+            .iter()
+            .find(|direction| direction.relative_angle(wind) == 3)
+            .expect("a direction against the wind should always exist");
+
+        let start = Cell { q: 0, r: 0 };
+        // Island two cells upwind: the direct course is shut in the first round.
+        let island = start.neighbour(*upwind).neighbour(*upwind);
+        let target = IslandId(1);
+        let special = [(island, Terrain::Island(target))];
+
+        let map = test_map(&special);
+
+        (map, start, target)
+    }
+
     /// Helper function to assert that a route
     /// yielded by [`shortest_path`] is valid.
     #[track_caller]
@@ -264,20 +285,7 @@ mod tests {
 
     #[test]
     fn route_upwind_takes_two_steps() {
-        let wind = wind_at(SEED, START_ROUND);
-
-        let upwind = DIRECTIONS
-            .iter()
-            .find(|direction| direction.relative_angle(wind) == 3)
-            .expect("a direction against the wind should always exist");
-
-        let start = Cell { q: 0, r: 0 };
-        // Island two cells upwind: the direct course is shut in the first round.
-        let island = start.neighbour(*upwind).neighbour(*upwind);
-        let target = IslandId(1);
-        let special = [(island, Terrain::Island(target))];
-
-        let map = test_map(&special);
+        let (map, start, target) = upwind_setup();
 
         let route = shortest_path(&map, start, target, START_ROUND, LAST_ROUND, SEED)
             .expect("a route to island 1 should exist");
@@ -313,6 +321,33 @@ mod tests {
             route,
             vec![RouteStep::Move(start.neighbour(wind))],
             "with the wind, a single direct move should reach the island"
+        );
+    }
+
+    #[test]
+    fn route_upwind_with_one_action_is_none() {
+        let (map, start, target) = upwind_setup();
+
+        assert_eq!(
+            shortest_path(&map, start, target, START_ROUND, START_ROUND, SEED),
+            None,
+            "with a single action, an island two cells upwind cannot be reached"
+        );
+    }
+
+    #[test]
+    fn route_upwind_with_just_enough_actions_takes_two_steps() {
+        let (map, start, target) = upwind_setup();
+
+        let route = shortest_path(&map, start, target, START_ROUND, START_ROUND + 1, SEED)
+            .expect("a route to island 1 should exist");
+
+        assert_valid_route(&map, start, target, START_ROUND, START_ROUND + 1, SEED, &route);
+
+        assert_eq!(
+            route.len(),
+            2,
+            "there should be just enough rounds to make it to the island"
         );
     }
 }
