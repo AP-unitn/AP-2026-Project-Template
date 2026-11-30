@@ -350,4 +350,42 @@ mod tests {
             "there should be just enough rounds to make it to the island"
         );
     }
+
+    #[test]
+    fn starting_from_rock_can_leave() {
+        let rock = (Cell { q: 0, r: 0 }, Terrain::Rock);
+        let mut special = ISLANDS.to_vec();
+        special.push(rock);
+
+        let target = IslandId(3);
+
+        let map = test_map(&special);
+
+        let route = shortest_path(&map, rock.0, target, START_ROUND, LAST_ROUND, SEED)
+            .expect("a route to island 3 should exist");
+
+        assert_valid_route(&map, rock.0, target, START_ROUND, LAST_ROUND, SEED, &route);
+
+        assert!(
+            !route.is_empty(),
+            "the rock is not next to island 3, so the ship has to move off it"
+        );
+    }
+
+    #[test]
+    fn island_surrounded_by_rocks_is_unreachable() {
+        let mut special = ISLANDS.to_vec();
+        special.extend(ISLANDS[2].0.neighbours().map(|neighbour| (neighbour, Terrain::Rock)));
+
+        let map = test_map(&special);
+
+        let target = IslandId(3);
+        let start = Cell { q: 0, r: 0 };
+
+        let route = shortest_path(&map, start, target, START_ROUND, LAST_ROUND, SEED);
+
+        // `None` is the expected value for now, because the current implementation
+        // of `shortest_path()` doesn't let the ship navigate on rocks.
+        assert_eq!(route, None, "island surrounded by rocks should be unreachable");
+    }
 }
