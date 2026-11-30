@@ -1,0 +1,11 @@
+[package]
+name = "clions-islands"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+islandtrait = { workspace = true }
+
+# only available to tests
+[dev-dependencies]
+geometry = { workspace = true }
