@@ -36,6 +36,12 @@ fn shortest_path(
         return None;
     }
 
+    // `wind_at` regenerates a whole block of directions on every call,
+    // so the wind of each round is computed once, before the search.
+    let winds: Vec<Direction> = (start_round..=last_round)
+        .map(|round| wind_at(weather_seed, round))
+        .collect();
+
     let start_state = (start, start_round);
     // `start_state` is its own predecessor. This is used to mark
     // it as visited and to stop the path reconstruction.
@@ -82,7 +88,9 @@ fn shortest_path(
             continue;
         }
 
-        let wind = wind_at(weather_seed, round);
+        let Some(&wind) = winds.get((round - start_round) as usize) else {
+            continue;
+        };
 
         let Some(next_round) = round.checked_add(1) else {
             continue;
