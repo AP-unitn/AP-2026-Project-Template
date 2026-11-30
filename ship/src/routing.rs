@@ -27,7 +27,7 @@ enum RouteStep {
 fn shortest_path(
     map: &impl Map,
     start: Cell,
-    target: IslandId,
+    is_goal: impl Fn(Cell) -> bool,
     start_round: Round,
     last_round: Round,
     weather_seed: Seed,
@@ -49,14 +49,10 @@ fn shortest_path(
     let mut queue = VecDeque::from([start_state]);
 
     while let Some((cell, round)) = queue.pop_front() {
-        // The goal is a water cell neighbouring the target island.
-        // This is checked when a state is popped out of the queue,
-        // so that a route starting next to the island is empty.
-        if cell
-            .neighbours()
-            .iter()
-            .any(|&neighbour| map.terrain(neighbour) == Some(Terrain::Island(target)))
-        {
+        // Checked when a state is popped out of the queue, so that a route
+        // starting on a goal is empty. `is_goal` is only called on water
+        // cells: the start is checked above, and only clear cells are entered.
+        if is_goal(cell) {
             let mut route = Vec::new();
             let mut current_state = (cell, round);
 
@@ -124,6 +120,17 @@ fn shortest_path(
     }
 
     None
+}
+
+/// Goal predicate for [`shortest_path`]: returns true for
+/// the cells neighbouring a cell of the island `target`.
+#[cfg_attr(not(test), expect(dead_code, reason = "Routing is not yet called"))]
+fn next_to_island(map: &impl Map, target: IslandId) -> impl Fn(Cell) -> bool {
+    move |cell| {
+        cell.neighbours()
+            .iter()
+            .any(|neighbour| map.terrain(*neighbour) == Some(Terrain::Island(target)))
+    }
 }
 
 #[cfg(test)]
@@ -248,8 +255,10 @@ mod tests {
         // with coordinates (-1, 1) (its south-west neighbour).
         let start = Cell { q: 0, r: 0 };
 
+        let target = IslandId(1);
+
         assert_eq!(
-            shortest_path(&map, start, IslandId(1), START_ROUND, LAST_ROUND, SEED),
+            shortest_path(&map, start, next_to_island(&map, target), START_ROUND, LAST_ROUND, SEED),
             Some(vec![])
         );
     }
@@ -260,8 +269,10 @@ mod tests {
         // Start on the island cell itself.
         let start = ISLANDS[0].0;
 
+        let target = IslandId(1);
+
         assert_eq!(
-            shortest_path(&map, start, IslandId(1), START_ROUND, LAST_ROUND, SEED),
+            shortest_path(&map, start, next_to_island(&map, target), START_ROUND, LAST_ROUND, SEED),
             None
         );
     }
@@ -271,8 +282,10 @@ mod tests {
         let map = test_map(&ISLANDS);
         let start = Cell { q: 1001, r: 1001 };
 
+        let target = IslandId(1);
+
         assert_eq!(
-            shortest_path(&map, start, IslandId(1), START_ROUND, LAST_ROUND, SEED),
+            shortest_path(&map, start, next_to_island(&map, target), START_ROUND, LAST_ROUND, SEED),
             None
         );
     }
@@ -283,7 +296,7 @@ mod tests {
         let start = Cell { q: 0, r: 0 };
         let target = IslandId(3);
 
-        let route = shortest_path(&map, start, target, START_ROUND, LAST_ROUND, SEED)
+        let route = shortest_path(&map, start, next_to_island(&map, target), START_ROUND, LAST_ROUND, SEED)
             .expect("a route to island 3 should exist");
 
         // It is only checked whether the route is valid and not the length of it
@@ -295,7 +308,7 @@ mod tests {
     fn route_upwind_takes_two_steps() {
         let (map, start, target) = upwind_setup();
 
-        let route = shortest_path(&map, start, target, START_ROUND, LAST_ROUND, SEED)
+        let route = shortest_path(&map, start, next_to_island(&map, target), START_ROUND, LAST_ROUND, SEED)
             .expect("a route to island 1 should exist");
 
         assert_valid_route(&map, start, target, START_ROUND, LAST_ROUND, SEED, &route);
@@ -320,7 +333,7 @@ mod tests {
 
         let map = test_map(&special);
 
-        let route = shortest_path(&map, start, target, START_ROUND, LAST_ROUND, SEED)
+        let route = shortest_path(&map, start, next_to_island(&map, target), START_ROUND, LAST_ROUND, SEED)
             .expect("a route to island 1 should exist");
 
         assert_valid_route(&map, start, target, START_ROUND, LAST_ROUND, SEED, &route);
@@ -337,7 +350,14 @@ mod tests {
         let (map, start, target) = upwind_setup();
 
         assert_eq!(
-            shortest_path(&map, start, target, START_ROUND, START_ROUND, SEED),
+            shortest_path(
+                &map,
+                start,
+                next_to_island(&map, target),
+                START_ROUND,
+                START_ROUND,
+                SEED
+            ),
             None,
             "with a single action, an island two cells upwind cannot be reached"
         );
@@ -347,8 +367,15 @@ mod tests {
     fn route_upwind_with_just_enough_actions_takes_two_steps() {
         let (map, start, target) = upwind_setup();
 
-        let route = shortest_path(&map, start, target, START_ROUND, START_ROUND + 1, SEED)
-            .expect("a route to island 1 should exist");
+        let route = shortest_path(
+            &map,
+            start,
+            next_to_island(&map, target),
+            START_ROUND,
+            START_ROUND + 1,
+            SEED,
+        )
+        .expect("a route to island 1 should exist");
 
         assert_valid_route(&map, start, target, START_ROUND, START_ROUND + 1, SEED, &route);
 
@@ -369,8 +396,15 @@ mod tests {
 
         let map = test_map(&special);
 
-        let route = shortest_path(&map, rock.0, target, START_ROUND, LAST_ROUND, SEED)
-            .expect("a route to island 3 should exist");
+        let route = shortest_path(
+            &map,
+            rock.0,
+            next_to_island(&map, target),
+            START_ROUND,
+            LAST_ROUND,
+            SEED,
+        )
+        .expect("a route to island 3 should exist");
 
         assert_valid_route(&map, rock.0, target, START_ROUND, LAST_ROUND, SEED, &route);
 
@@ -390,7 +424,7 @@ mod tests {
         let target = IslandId(3);
         let start = Cell { q: 0, r: 0 };
 
-        let route = shortest_path(&map, start, target, START_ROUND, LAST_ROUND, SEED);
+        let route = shortest_path(&map, start, next_to_island(&map, target), START_ROUND, LAST_ROUND, SEED);
 
         // `None` is the expected value for now, because the current implementation
         // of `shortest_path()` doesn't let the ship navigate on rocks.
