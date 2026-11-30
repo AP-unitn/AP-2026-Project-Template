@@ -13,9 +13,7 @@ pub(crate) struct DiplomaticReport {
 pub(crate) struct Diplomacy;
 
 impl Diplomacy {
-    pub(crate) fn assess(&self, _world: &WorldModel) -> DiplomaticReport {
-        // TODO: implement diplomatic policies
-
+    pub(crate) fn assess(_world: &WorldModel) -> DiplomaticReport {
         DiplomaticReport::default()
     }
 }

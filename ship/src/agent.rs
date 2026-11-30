@@ -6,12 +6,12 @@ use crate::world::WorldModel;
 #[derive(Debug, Default)]
 pub struct ShipAgent {
     world: WorldModel,
-    diplomacy: Diplomacy,
     brain: Brain,
 }
 
 impl ShipAgent {
     /// Creates a new Ship.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -24,7 +24,7 @@ impl ShipAgent {
         self.world.update_round(round);
 
         // 2. Evaluate diplomatic situation
-        let diplomatic_report = self.diplomacy.assess(&self.world);
+        let diplomatic_report = Diplomacy::assess(&self.world);
 
         // 3. Select strategic objective
         self.brain.choose_goal(&self.world, &diplomatic_report)
