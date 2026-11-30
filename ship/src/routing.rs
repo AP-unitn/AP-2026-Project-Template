@@ -6,6 +6,8 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
 use wind::wind_at;
 
+// Fixed order: it decides which of several equally short
+// routes is returned, keeping the result deterministic.
 const DIRECTIONS: [Direction; 6] = [
     Direction::East,
     Direction::NorthEast,
@@ -35,10 +37,15 @@ fn shortest_path(
     }
 
     let start_state = (start, start_round);
+    // `start_state` is its own predecessor. This is used to mark
+    // it as visited and to stop the path reconstruction.
     let mut predecessors = HashMap::from([(start_state, start_state)]);
     let mut queue = VecDeque::from([start_state]);
 
     while let Some((cell, round)) = queue.pop_front() {
+        // The goal is a water cell neighbouring the target island.
+        // This is checked when a state is popped out of the queue,
+        // so that a route starting next to the island is empty.
         if cell
             .neighbours()
             .iter()
@@ -48,6 +55,8 @@ fn shortest_path(
             let mut current_state = (cell, round);
 
             while current_state != start_state {
+                // The `?` should never trigger, as every state
+                // was inserted together with its predecessor.
                 let previous_state = *predecessors.get(&current_state)?;
 
                 let step = if previous_state.0 == current_state.0 {
@@ -64,6 +73,11 @@ fn shortest_path(
             return Some(route);
         }
 
+        // A state after the last playable round can still be a goal,
+        // as it is reached with the last move, but it is not expanded:
+        // no action is left. This also bounds the search, since holding
+        // would otherwise add a new state every round. Arriving this late
+        // is of little use anyway, as mooring takes one more round.
         if round > last_round {
             continue;
         }
@@ -75,18 +89,24 @@ fn shortest_path(
         };
 
         for direction in DIRECTIONS {
+            // Wind convention: the returned direction is the one the wind
+            // blows towards, and the shut course is the opposite one
+            // (`relative_angle == 3`).
             if direction.relative_angle(wind) == 3 {
                 continue;
             }
 
             let neighbour = cell.neighbour(direction);
 
+            // Only `Terrain::Clear`, as moving onto a rock
+            // costs half of the hull strength, rounded up.
             if map.terrain(neighbour) == Some(Terrain::Clear) && !predecessors.contains_key(&(neighbour, next_round)) {
                 predecessors.insert((neighbour, next_round), (cell, round));
                 queue.push_back((neighbour, next_round));
             }
         }
 
+        // Staying in place is allowed and leads to the state `(cell, next_round)`.
         let wait_state = (cell, next_round);
 
         if let Entry::Vacant(entry) = predecessors.entry(wait_state) {
@@ -114,7 +134,7 @@ mod tests {
     const SEED: Seed = 1001;
 
     /// Map of radius [`MAP_RADIUS`]: clear water everywhere except the
-    /// cells listed in `special`, which take the given terrain
+    /// cells listed in `special`, which take the given terrain.
     fn test_map(special: &[(Cell, Terrain)]) -> DefaultMap {
         let origin = Cell { q: 0, r: 0 };
 
@@ -131,8 +151,8 @@ mod tests {
         .expect("test map should be valid")
     }
 
-    /// Helper function to assert a path
-    /// yielded by [`shortest_path`] is correct.
+    /// Helper function to assert that a route
+    /// yielded by [`shortest_path`] is valid.
     #[track_caller]
     fn assert_valid_route(
         map: &impl Map,
@@ -151,8 +171,8 @@ mod tests {
 
             match step {
                 RouteStep::Move(next) => {
-                    // find direction d such that cell.neighbour(d) == *next
-                    // (if it doesn't exist, next is not a neighbour, thus the function panics).
+                    // Find the direction `dir` such that `curr_cell.neighbour(dir) == *next`.
+                    // If there is none, `next` is not a neighbour and the function panics.
                     let direction = DIRECTIONS
                         .iter()
                         .find(|&dir| curr_cell.neighbour(*dir) == *next)
@@ -174,7 +194,7 @@ mod tests {
                 }
 
                 RouteStep::Hold => {
-                    // the cell doesn't change.
+                    // The cell doesn't change.
                 }
             }
 
@@ -189,14 +209,14 @@ mod tests {
             "last cell is not neighbouring the goal"
         );
 
-        assert!(curr_round <= last_round + 1, "exceed round threshold");
+        assert!(curr_round <= last_round + 1, "route ends after last_round + 1");
     }
 
     #[test]
     fn starting_adjacent_to_island() {
         let map = test_map(&ISLANDS);
-        // start cell (0, 0) is adjacent to ISLANDS[0].0,
-        // with coordinates (-1, 1) (its south-west neighbour)
+        // The start cell (0, 0) is adjacent to `ISLANDS[0].0`,
+        // with coordinates (-1, 1) (its south-west neighbour).
         let start = Cell { q: 0, r: 0 };
 
         assert_eq!(
@@ -208,7 +228,7 @@ mod tests {
     #[test]
     fn starting_from_land() {
         let map = test_map(&ISLANDS);
-        // start on the island cell itself
+        // Start on the island cell itself.
         let start = ISLANDS[0].0;
 
         assert_eq!(
@@ -237,6 +257,8 @@ mod tests {
         let route = shortest_path(&map, start, target, START_ROUND, LAST_ROUND, SEED)
             .expect("a route to island 3 should exist");
 
+        // It is only checked whether the route is valid and not the length of it
+        // as with a pseudo-random wind the exact route length is not known beforehand.
         assert_valid_route(&map, start, target, START_ROUND, LAST_ROUND, SEED, &route);
     }
 
@@ -250,8 +272,7 @@ mod tests {
             .expect("a direction against the wind should always exist");
 
         let start = Cell { q: 0, r: 0 };
-        // ensure island is upwind, so place island
-        // two cells in upwind direction
+        // Island two cells upwind: the direct course is shut in the first round.
         let island = start.neighbour(*upwind).neighbour(*upwind);
         let target = IslandId(1);
         let special = [(island, Terrain::Island(target))];
@@ -263,11 +284,11 @@ mod tests {
 
         assert_valid_route(&map, start, target, START_ROUND, LAST_ROUND, SEED, &route);
 
-        // the only mooring cell one step away is start + upwind, and that move is
+        // The only mooring cell one step away is `start + upwind`, and that move is
         // shut in the first round, so one step is not enough. The wind turns at most
         // one step per round, so in the second round at least one of these stays
-        // open: hold then move upwind, or the two side moves (upwind - 1, upwind + 1)
-        // in either order: exactly two steps.
+        // open: hold then move upwind, or the two side moves (`upwind - 1`, `upwind + 1`)
+        // in either order. So it takes exactly two steps.
         assert_eq!(route.len(), 2);
     }
 
