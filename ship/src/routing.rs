@@ -113,17 +113,17 @@ mod tests {
     const LAST_ROUND: Round = 69;
     const SEED: Seed = 1001;
 
-    /// Map of radius [`MAP_RADIUS`]: clear water everywhere
-    /// except the single-cell islands in [`ISLANDS`]
-    fn test_map() -> DefaultMap {
+    /// Map of radius [`MAP_RADIUS`]: clear water everywhere except the
+    /// cells listed in `special`, which take the given terrain
+    fn test_map(special: &[(Cell, Terrain)]) -> DefaultMap {
         let origin = Cell { q: 0, r: 0 };
 
         DefaultMap::try_new(
             MAP_RADIUS,
             origin.disc(MAP_RADIUS).map(|cell| {
-                let terrain = ISLANDS
+                let terrain = special
                     .iter()
-                    .find(|(island, _)| *island == cell)
+                    .find(|(special_cell, _)| *special_cell == cell)
                     .map_or(Terrain::Clear, |(_, terrain)| *terrain);
                 (cell, terrain)
             }),
@@ -194,7 +194,7 @@ mod tests {
 
     #[test]
     fn starting_adjacent_to_island() {
-        let map = test_map();
+        let map = test_map(&ISLANDS);
         // start cell (0, 0) is adjacent to ISLANDS[0].0,
         // with coordinates (-1, 1) (its south-west neighbour)
         let start = Cell { q: 0, r: 0 };
@@ -207,7 +207,7 @@ mod tests {
 
     #[test]
     fn starting_from_land() {
-        let map = test_map();
+        let map = test_map(&ISLANDS);
         // start on the island cell itself
         let start = ISLANDS[0].0;
 
@@ -219,7 +219,7 @@ mod tests {
 
     #[test]
     fn starting_from_out_of_bounds() {
-        let map = test_map();
+        let map = test_map(&ISLANDS);
         let start = Cell { q: 1001, r: 1001 };
 
         assert_eq!(
@@ -230,7 +230,7 @@ mod tests {
 
     #[test]
     fn route_to_distant_island_is_valid() {
-        let map = test_map();
+        let map = test_map(&ISLANDS);
         let start = Cell { q: 0, r: 0 };
         let target = IslandId(3);
 
