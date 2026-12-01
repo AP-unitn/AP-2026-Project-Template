@@ -7,6 +7,7 @@
 //! Based on the available information, it determines whether
 //! a treasure declaration is justified with certainty or
 //! heuristic confidence.
+#![allow(dead_code)]
 
 mod ship_candidate;
 

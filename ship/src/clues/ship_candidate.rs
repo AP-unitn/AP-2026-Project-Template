@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use clue::Clue;
 use geometry::Cell;
 use std::collections::{BTreeMap, BTreeSet};
