@@ -1,4 +1,7 @@
-//! Ship's routing algorithm.
+//! Routing of the Ship: plans the shortest route towards a goal, taking
+//! wind, holds, rocks and the last playable round into account.
+//!
+//! [`plan_route`] is the entry point; [`shortest_path`] is the search behind it.
 
 use geometry::{Cell, Direction, Map, Terrain};
 use shared::{IslandId, Round, Seed};
@@ -17,9 +20,126 @@ const DIRECTIONS: [Direction; 6] = [
     Direction::SouthEast,
 ];
 
+/// Where a route should lead: each goal decides which cells end the route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(test), expect(dead_code, reason = ""))]
+pub(crate) enum NavGoal {
+    /// Reach a water cell next to the island, where the ship can moor.
+    /// Mooring is a separate action and is not part of the route.
+    ReachIsland(IslandId),
+    /// Reach this exact cell.
+    ReachCell(Cell),
+    /// Reach a cell at most `within` cells away from `target`.
+    Approach { target: Cell, within: u32 },
+    /// Reach a cell at least `at_least` cells away from `from`.
+    Flee { from: Cell, at_least: u32 },
+}
+
+impl NavGoal {
+    /// Returns whether a route towards this goal can end in `cell`.
+    /// `map` is only read for [`NavGoal::ReachIsland`].
+    fn is_reached(self, map: &impl Map, cell: Cell) -> bool {
+        match self {
+            Self::ReachIsland(target) => cell
+                .neighbours()
+                .iter()
+                .any(|neighbour| map.terrain(*neighbour) == Some(Terrain::Island(target))),
+
+            Self::ReachCell(target) => cell == target,
+
+            Self::Approach { target, within } => cell.distance(target) <= within,
+
+            Self::Flee { from, at_least } => cell.distance(from) >= at_least,
+        }
+    }
+}
+
+/// How the search for a [`NavigationPlan`] ended.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RouteStatus {
+    /// The plan reaches the goal.
+    ReachedGoal,
+    /// The budget ran out before a goal was found. A route may still
+    /// exist, so a search with a larget budget may find it.
+    BudgetExhausted,
+    /// No goal can be reached by the last playable round, or the start
+    /// is not a water cell.
+    NoRouteWithinHorizon,
+}
+
+/// The result of [`plan_route`]: the route, if any, and how the search ended.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "The coordinator does not call the routing yet")
+)]
+pub(crate) struct NavigationPlan {
+    /// One step per round, starting from the start round. Empty when
+    /// no route was found, or when the start already reaches the goal.
+    pub(crate) steps: Vec<RouteStep>,
+    /// The rounds needed to reach the goal, that is the number of steps,
+    /// not counting the round spent mooring. `None` when no route was found.
+    pub(crate) eta: Option<u32>,
+    /// How the search ended.
+    pub(crate) status: RouteStatus,
+}
+
+/// Plans a route form `start` towards `goal`, taking the fewest rounds.
+///
+/// This is the entry point of the routing: is turns `goal` into the
+/// condition used by [`shortest_path`], and the outcome of the search
+/// into a [`NavigationPlan`]. The other parameters are passed on
+/// unchanged: see [`shortest_path`] for rounds, wind, rocks and `budget`.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "The coordinator does not call the routing yet")
+)]
+pub(crate) fn plan_route(
+    map: &impl Map,
+    start: Cell,
+    goal: NavGoal,
+    start_round: Round,
+    last_round: Round,
+    weather_seed: Seed,
+    budget: usize,
+) -> NavigationPlan {
+    let outcome = shortest_path(
+        map,
+        start,
+        |cell| goal.is_reached(map, cell),
+        start_round,
+        last_round,
+        weather_seed,
+        budget,
+    );
+
+    match outcome {
+        SearchOutcome::Found(route) => {
+            let eta = u32::try_from(route.len()).ok();
+
+            NavigationPlan {
+                steps: route,
+                eta,
+                status: RouteStatus::ReachedGoal,
+            }
+        }
+
+        SearchOutcome::BudgetExhausted => NavigationPlan {
+            steps: vec![],
+            eta: None,
+            status: RouteStatus::BudgetExhausted,
+        },
+
+        SearchOutcome::NoRoute => NavigationPlan {
+            steps: vec![],
+            eta: None,
+            status: RouteStatus::NoRouteWithinHorizon,
+        },
+    }
+}
+
 /// One action of a route, taking one round.
 #[derive(Debug, PartialEq, Eq)]
-enum RouteStep {
+pub(crate) enum RouteStep {
     /// Move to this cell, a neighbour of the current one.
     Move(Cell),
     /// Stay in the current cell.
@@ -57,7 +177,6 @@ enum SearchOutcome {
 /// Returns [`SearchOutcome::Found`] with the route, [`SearchOutcome::BudgetExhausted`]
 /// if the budget runs out first, or [`SearchOutcome::NoRoute`] if no goal can
 /// be reached within `last_round` or `start` is not a water cell.
-#[cfg_attr(not(test), expect(dead_code, reason = "Routing is not yet called"))]
 fn shortest_path(
     map: &impl Map,
     start: Cell,
@@ -183,17 +302,6 @@ fn rebuild_route(
     Some(route)
 }
 
-/// Goal predicate for [`shortest_path`]: returns true for
-/// the cells neighbouring a cell of the island `target`.
-#[cfg_attr(not(test), expect(dead_code, reason = "Routing is not yet called"))]
-fn next_to_island(map: &impl Map, target: IslandId) -> impl Fn(Cell) -> bool {
-    move |cell| {
-        cell.neighbours()
-            .iter()
-            .any(|neighbour| map.terrain(*neighbour) == Some(Terrain::Island(target)))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,6 +371,10 @@ mod tests {
         let start = Cell { q: 0, r: 0 };
 
         (map, start, target)
+    }
+
+    fn reach_island(map: &impl Map, target: IslandId) -> impl Fn(Cell) -> bool {
+        move |cell| NavGoal::ReachIsland(target).is_reached(map, cell)
     }
 
     /// Helper function to assert that a route
@@ -339,7 +451,7 @@ mod tests {
             shortest_path(
                 &map,
                 start,
-                next_to_island(&map, target),
+                reach_island(&map, target),
                 START_ROUND,
                 LAST_ROUND,
                 SEED,
@@ -361,7 +473,7 @@ mod tests {
             shortest_path(
                 &map,
                 start,
-                next_to_island(&map, target),
+                reach_island(&map, target),
                 START_ROUND,
                 LAST_ROUND,
                 SEED,
@@ -382,7 +494,7 @@ mod tests {
             shortest_path(
                 &map,
                 start,
-                next_to_island(&map, target),
+                reach_island(&map, target),
                 START_ROUND,
                 LAST_ROUND,
                 SEED,
@@ -401,7 +513,7 @@ mod tests {
         let SearchOutcome::Found(route) = shortest_path(
             &map,
             start,
-            next_to_island(&map, target),
+            reach_island(&map, target),
             START_ROUND,
             LAST_ROUND,
             SEED,
@@ -422,7 +534,7 @@ mod tests {
         let SearchOutcome::Found(route) = shortest_path(
             &map,
             start,
-            next_to_island(&map, target),
+            reach_island(&map, target),
             START_ROUND,
             LAST_ROUND,
             SEED,
@@ -456,7 +568,7 @@ mod tests {
         let SearchOutcome::Found(route) = shortest_path(
             &map,
             start,
-            next_to_island(&map, target),
+            reach_island(&map, target),
             START_ROUND,
             LAST_ROUND,
             SEED,
@@ -482,7 +594,7 @@ mod tests {
             shortest_path(
                 &map,
                 start,
-                next_to_island(&map, target),
+                reach_island(&map, target),
                 START_ROUND,
                 START_ROUND,
                 SEED,
@@ -500,7 +612,7 @@ mod tests {
         let SearchOutcome::Found(route) = shortest_path(
             &map,
             start,
-            next_to_island(&map, target),
+            reach_island(&map, target),
             START_ROUND,
             START_ROUND + 1,
             SEED,
@@ -531,7 +643,7 @@ mod tests {
         let SearchOutcome::Found(route) = shortest_path(
             &map,
             rock.0,
-            next_to_island(&map, target),
+            reach_island(&map, target),
             START_ROUND,
             LAST_ROUND,
             SEED,
@@ -555,7 +667,7 @@ mod tests {
         let route = shortest_path(
             &map,
             start,
-            next_to_island(&map, target),
+            reach_island(&map, target),
             START_ROUND,
             LAST_ROUND,
             SEED,
@@ -608,7 +720,7 @@ mod tests {
         let outcome = shortest_path(
             &map,
             start,
-            next_to_island(&map, target),
+            reach_island(&map, target),
             START_ROUND,
             LAST_ROUND,
             SEED,
@@ -629,7 +741,7 @@ mod tests {
         let outcome = shortest_path(
             &map,
             start,
-            next_to_island(&map, target),
+            reach_island(&map, target),
             START_ROUND,
             LAST_ROUND,
             SEED,
@@ -654,7 +766,7 @@ mod tests {
         let outcome = shortest_path(
             &map,
             start,
-            next_to_island(&map, target),
+            reach_island(&map, target),
             START_ROUND,
             LAST_ROUND,
             SEED,
@@ -668,5 +780,210 @@ mod tests {
             SearchOutcome::BudgetExhausted,
             "a small budget runs out before the search can tell that no route exists"
         );
+    }
+
+    #[test]
+    fn reach_island_next_to_island_is_reached() {
+        let map = test_map(&ISLANDS);
+        let origin = Cell { q: 0, r: 0 };
+        let target = IslandId(1);
+
+        assert!(
+            NavGoal::ReachIsland(target).is_reached(&map, origin),
+            "the origin is next to island 1"
+        );
+    }
+
+    #[test]
+    fn reach_island_two_cells_away_is_not_reached() {
+        let map = test_map(&ISLANDS);
+        let origin = Cell { q: 0, r: 0 };
+        let target = IslandId(1);
+
+        let cell = origin.neighbour(Direction::East);
+
+        assert!(
+            !NavGoal::ReachIsland(target).is_reached(&map, cell),
+            "cell is not next to island 1"
+        );
+    }
+
+    #[test]
+    fn reach_island_next_to_another_island_is_not_reached() {
+        let map = test_map(&ISLANDS);
+        let origin = Cell { q: 0, r: 0 };
+        let target = IslandId(3);
+
+        assert!(
+            !NavGoal::ReachIsland(target).is_reached(&map, origin),
+            "origin is not next to island 3"
+        );
+    }
+
+    #[test]
+    fn reach_cell_on_target_is_reached() {
+        let map = test_map(&ISLANDS);
+        let origin = Cell { q: 0, r: 0 };
+        let target = origin;
+
+        assert!(
+            NavGoal::ReachCell(target).is_reached(&map, origin),
+            "cell reaches itself"
+        );
+    }
+
+    #[test]
+    fn reach_cell_on_neighbour_is_not_reached() {
+        let map = test_map(&ISLANDS);
+        let origin = Cell { q: 0, r: 0 };
+        let target = origin.neighbour(Direction::East);
+
+        assert!(
+            !NavGoal::ReachCell(target).is_reached(&map, origin),
+            "cell does not reach target"
+        );
+    }
+
+    #[test]
+    fn approach_at_exact_distance_is_reached() {
+        let map = test_map(&ISLANDS);
+        let origin = Cell { q: 0, r: 0 };
+        let target = origin.neighbour(Direction::East).neighbour(Direction::East);
+
+        assert!(
+            NavGoal::Approach { target, within: 2 }.is_reached(&map, origin),
+            "target is within 2 from origin"
+        );
+    }
+
+    #[test]
+    fn approach_one_cell_too_far_is_not_reached() {
+        let map = test_map(&ISLANDS);
+        let origin = Cell { q: 0, r: 0 };
+        let target = origin.neighbour(Direction::East).neighbour(Direction::East);
+
+        assert!(
+            !NavGoal::Approach { target, within: 1 }.is_reached(&map, origin),
+            "target is not within 1 from origin"
+        );
+    }
+
+    #[test]
+    fn approach_on_target_is_reached() {
+        let map = test_map(&ISLANDS);
+        let origin = Cell { q: 0, r: 0 };
+        let target = origin;
+
+        assert!(
+            NavGoal::Approach { target, within: 2 }.is_reached(&map, origin),
+            "origin is within 2 from itself"
+        );
+    }
+
+    #[test]
+    fn flee_at_exact_distance_is_reached() {
+        let map = test_map(&ISLANDS);
+        let origin = Cell { q: 0, r: 0 };
+        let target = origin.neighbour(Direction::East).neighbour(Direction::East);
+
+        assert!(
+            NavGoal::Flee {
+                from: target,
+                at_least: 2
+            }
+            .is_reached(&map, origin),
+            "target is at least 2 away from origin"
+        );
+    }
+
+    #[test]
+    fn flee_one_cell_too_close_is_not_reached() {
+        let map = test_map(&ISLANDS);
+        let origin = Cell { q: 0, r: 0 };
+        let target = origin.neighbour(Direction::East).neighbour(Direction::East);
+
+        assert!(
+            !NavGoal::Flee {
+                from: target,
+                at_least: 3
+            }
+            .is_reached(&map, origin),
+            "target is not at least 3 away from origin"
+        );
+    }
+
+    #[test]
+    fn flee_on_from_cell_is_not_reached() {
+        let map = test_map(&ISLANDS);
+        let origin = Cell { q: 0, r: 0 };
+        let target = origin;
+
+        assert!(
+            !NavGoal::Flee {
+                from: target,
+                at_least: 2
+            }
+            .is_reached(&map, origin),
+            "origin is not at least 2 away from itself"
+        );
+    }
+
+    #[test]
+    fn plan_route_upwind_reaches_goal_in_two_rounds() {
+        let (map, start, target) = upwind_setup();
+
+        let plan = plan_route(
+            &map,
+            start,
+            NavGoal::ReachIsland(target),
+            START_ROUND,
+            LAST_ROUND,
+            SEED,
+            BUDGET,
+        );
+
+        assert_eq!(plan.status, RouteStatus::ReachedGoal);
+
+        assert_eq!(plan.eta, Some(2));
+
+        assert_eq!(plan.steps.len(), 2);
+    }
+
+    #[test]
+    fn plan_route_with_small_budget_is_exhausted() {
+        let (map, start, target) = upwind_setup();
+
+        let plan = plan_route(
+            &map,
+            start,
+            NavGoal::ReachIsland(target),
+            START_ROUND,
+            LAST_ROUND,
+            SEED,
+            1,
+        );
+
+        assert_eq!(plan.status, RouteStatus::BudgetExhausted);
+
+        assert_eq!(plan.eta, None);
+    }
+
+    #[test]
+    fn plan_route_to_surrounded_island_finds_no_route() {
+        let (map, start, target) = surrounded_island_setup();
+
+        let plan = plan_route(
+            &map,
+            start,
+            NavGoal::ReachIsland(target),
+            START_ROUND,
+            LAST_ROUND,
+            SEED,
+            BUDGET,
+        );
+
+        assert_eq!(plan.status, RouteStatus::NoRouteWithinHorizon);
+
+        assert_eq!(plan.eta, None);
     }
 }
