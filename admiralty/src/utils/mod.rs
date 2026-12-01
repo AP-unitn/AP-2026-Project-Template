@@ -1,8 +1,11 @@
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub enum TurnMode { Sequential, Simultaneous }
+pub enum TurnMode {
+    Sequential,
+    Simultaneous,
+}
 
-use common_shared::*;
 use geometry::*;
+use shared::*;
 #[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Action {

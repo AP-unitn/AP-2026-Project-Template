@@ -2,8 +2,8 @@ mod ship_candidate;
 use crate::clues::DeclareDecision::{Certain, Probable, Unknown};
 use crate::clues::ship_candidate::ShipCandidates;
 use common_clues::*;
-use common_shared::{IslandId, ShipId};
 use geometry::*;
+use shared::{IslandId, ShipId};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 

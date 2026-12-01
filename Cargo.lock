@@ -135,6 +135,11 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 [[package]]
 name = "admiralty"
 version = "0.1.0"
+dependencies = [
+ "ap-2026-common-code-clues",
+ "ap-2026-common-code-geometry",
+ "ap-2026-common-code-shared",
+]
 
 [[package]]
 name = "ahash"
@@ -188,6 +193,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae221649c9976a6f6c56ae1facf410f3ddb33cc661c4b7b61020a912d4237fbc"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "ap-2026-common-code-clues"
+version = "0.1.0"
+source = "git+https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git?rev=5a2c06158f32825cc7afe438b0e96615894d18be#5a2c06158f32825cc7afe438b0e96615894d18be"
+dependencies = [
+ "ap-2026-common-code-geometry",
 ]
 
 [[package]]
@@ -2913,6 +2926,7 @@ dependencies = [
 name = "ship"
 version = "0.1.0"
 dependencies = [
+ "ap-2026-common-code-clues",
  "ap-2026-common-code-geometry",
  "ap-2026-common-code-shared",
  "ap-2026-common-code-wind",
