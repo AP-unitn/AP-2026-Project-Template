@@ -249,6 +249,22 @@ mod tests {
         (map, start, target)
     }
 
+    /// Map with island 3 surrounded by rocks, so it cannot be reached
+    /// while the rocks are avoided.
+    /// Returns the map, the start cell (the origin) and the target island.
+    fn surrounded_island_setup() -> (DefaultMap, Cell, IslandId) {
+        let mut special = ISLANDS.to_vec();
+        // `ISLANDS[2]` is island 3.
+        special.extend(ISLANDS[2].0.neighbours().map(|neighbour| (neighbour, Terrain::Rock)));
+
+        let map = test_map(&special);
+
+        let target = IslandId(3);
+        let start = Cell { q: 0, r: 0 };
+
+        (map, start, target)
+    }
+
     /// Helper function to assert that a route
     /// yielded by [`shortest_path`] is valid.
     #[track_caller]
@@ -534,13 +550,7 @@ mod tests {
 
     #[test]
     fn island_surrounded_by_rocks_is_unreachable() {
-        let mut special = ISLANDS.to_vec();
-        special.extend(ISLANDS[2].0.neighbours().map(|neighbour| (neighbour, Terrain::Rock)));
-
-        let map = test_map(&special);
-
-        let target = IslandId(3);
-        let start = Cell { q: 0, r: 0 };
+        let (map, start, target) = surrounded_island_setup();
 
         let route = shortest_path(
             &map,
@@ -586,6 +596,77 @@ mod tests {
             route,
             vec![RouteStep::Move(goal_cell)],
             "with the wind, a cell next to the start is one move away"
+        );
+    }
+
+    #[test]
+    fn starting_adjacent_to_island_with_no_budget() {
+        let map = test_map(&ISLANDS);
+        let start = Cell { q: 0, r: 0 };
+        let target = IslandId(1);
+
+        let outcome = shortest_path(
+            &map,
+            start,
+            next_to_island(&map, target),
+            START_ROUND,
+            LAST_ROUND,
+            SEED,
+            0,
+        );
+
+        assert_eq!(
+            outcome,
+            SearchOutcome::Found(vec![]),
+            "a start that is already a goal needs no expansion"
+        );
+    }
+
+    #[test]
+    fn route_upwind_with_budget_one_is_exhausted() {
+        let (map, start, target) = upwind_setup();
+
+        let outcome = shortest_path(
+            &map,
+            start,
+            next_to_island(&map, target),
+            START_ROUND,
+            LAST_ROUND,
+            SEED,
+            1,
+        );
+
+        // The island is two cells upwind, so the route takes exactly two steps
+        // (see `route_upwind_takes_two_steps`). Reaching a state two rounds ahead
+        // needs expanding the start and one state of the next round: at least
+        // two expansions, whatever the wind.
+        assert_eq!(
+            outcome,
+            SearchOutcome::BudgetExhausted,
+            "two steps need at least two expansions"
+        );
+    }
+
+    #[test]
+    fn small_budget_on_unreachable_island_is_exhausted() {
+        let (map, start, target) = surrounded_island_setup();
+
+        let outcome = shortest_path(
+            &map,
+            start,
+            next_to_island(&map, target),
+            START_ROUND,
+            LAST_ROUND,
+            SEED,
+            10,
+        );
+
+        // Telling that no route exists means expanding every reachable state
+        // up to `LAST_ROUND`, far more than 10.
+        assert_eq!(
+            outcome,
+            SearchOutcome::BudgetExhausted,
+            "a small budget runs out before the search can tell that no route exists"
         );
     }
 }
