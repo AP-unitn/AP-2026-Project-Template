@@ -47,7 +47,6 @@ impl ShipCandidates {
             return None;
         }
 
-        //suggested by AI to take the log2
         Some((candidates.len() / count).ilog2() + 1)
     }
 

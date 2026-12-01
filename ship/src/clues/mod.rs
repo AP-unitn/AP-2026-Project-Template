@@ -116,15 +116,6 @@ impl ClueInfos {
         }
     }
     pub(crate) fn all_clues(&self) -> Vec<Clue> {
-        /*
-        ChatGPT suggested to substitute:
-        let mut ret: Vec<_> = self.verified_clues.values().cloned().collect();
-        let mut unverified = self.unverified_clues.values().flatten().cloned().collect();
-        ret.append(&mut unverified);
-        ret
-        with the code below
-         */
-
         self.verified_clues
             .values()
             .chain(self.unverified_clues.values().flatten())
@@ -200,27 +191,6 @@ impl ClueInfos {
         {
             return Certain(*c);
         }
-
-        /*
-           Problematiche per caso Probable:
-               - tutte le celle sono a 0: sono irrilevanti
-               - con due alte, devono avere un certo distacco: es first > `k` * second
-                    - k suggerito da Claude: irrilevante dalla simulazione
-               - se i punteggi sono tutti bassi è facile verificare [first > k*second]
-                 possiamo mettere first / sum(others) > t
-                    - t suggerito da Claude:
-                        - 20% aggressivo
-                        - 50% prudente
-               - se sono tutte candidate e ad esempio first > k*second è comunque troppo vago.
-                 bisogna mettere un limite superiore per renderle valide: es rimangono massimo `j` celle
-                    - j suggerito da Claude:
-                        - 80 aggressivo
-                        - 10 prudente
-               - Più di un mittente altrimenti la sua bugia sarebbe molto efficace.
-
-        */
-
-        //scegliamo una via di mezzo come direbbe Montresor
 
         //da qui in poi abbiamo almeno due candidati
         let quota: u32 = rank.as_slice()[1..].iter().map(|(_, w)| w).sum();
