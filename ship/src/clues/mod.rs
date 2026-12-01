@@ -47,7 +47,7 @@ impl ClueInfos {
             verified_clues: BTreeMap::new(),
             candidates_cells,
             ship_candidates: BTreeMap::new(),
-            unverified_clues: Default::default(),
+            unverified_clues: BTreeMap::default(),
             map: default_map,
             ranking: None,
         }
@@ -75,7 +75,7 @@ impl ClueInfos {
         self.ranking = None;
     }
     pub(crate) fn rival_declared(&mut self, c: Cell) {
-        if self.candidates_cells.remove(&c) == false {
+        if !self.candidates_cells.remove(&c) {
             //se era gia esclusa non serve aggiornare
             return;
         }
@@ -87,16 +87,12 @@ impl ClueInfos {
     pub(crate) fn add_clue_unverified(&mut self, clue: Clue, ship_id: ShipId) {
         //TODO forse la logica dei bugiardi si puo spostare in ShipCandidates
 
-        match self.ship_candidates.get_mut(&ship_id) {
-            //se è gia presente aggiungo il clue
-            Some(s) => {
-                s.add_clue(clue, &self.candidates_cells);
-            }
-            None => {
-                //altrimenti ne creo una nuova
-                let new = ShipCandidates::new(clue, &self.candidates_cells);
-                self.ship_candidates.insert(ship_id, new);
-            }
+        if let Some(s) = self.ship_candidates.get_mut(&ship_id) {
+            s.add_clue(clue, &self.candidates_cells);
+        } else {
+            //altrimenti ne creo una nuova
+            let new = ShipCandidates::new(clue, &self.candidates_cells);
+            self.ship_candidates.insert(ship_id, new);
         }
 
         match self.ship_candidates.entry(ship_id) {
@@ -132,7 +128,7 @@ impl ClueInfos {
         self.verified_clues
             .values()
             .chain(self.unverified_clues.values().flatten())
-            .cloned()
+            .copied()
             .collect()
     }
     fn compute_ranking(&self) -> Vec<(Cell, u32)> {
@@ -151,7 +147,7 @@ impl ClueInfos {
             }
         }
 
-        let mut sorted: Vec<(Cell, u32)> = map.iter().map(|(k, v)| (*k, u32::from(*v / div as u32))).collect();
+        let mut sorted: Vec<(Cell, u32)> = map.iter().map(|(k, v)| (*k, *v / div as u32)).collect();
 
         //sort per score decrescente e cell crescente.
         sorted.sort_by(|(cell_a, score_a), (cell_b, score_b)| score_b.cmp(score_a).then_with(|| cell_a.cmp(cell_b)));
@@ -200,7 +196,7 @@ impl ClueInfos {
 
         //caso Certain: una sola cella rimasta dalle verificate
         if self.candidates_cells.len() == 1 {
-            for c in &self.candidates_cells {
+            if let Some(c) = self.candidates_cells.iter().next() {
                 return Certain(*c);
             }
         }
