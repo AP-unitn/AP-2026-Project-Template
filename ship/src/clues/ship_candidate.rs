@@ -1,7 +1,6 @@
-use common_clues::Clue;
+use clue::Clue;
 use geometry::Cell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Deref;
 
 #[derive(Clone)]
 pub(crate) struct ShipCandidates {
@@ -49,7 +48,7 @@ impl ShipCandidates {
         }
 
         //suggested by AI to take the log2
-        Some((candidates.len() as u32 / count as u32).ilog2() + 1)
+        Some((candidates.len() / count).ilog2() + 1)
     }
 
     pub(crate) fn update_candidates(&mut self, new_candidates: &BTreeSet<Cell>) {

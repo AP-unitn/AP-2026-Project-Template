@@ -4,8 +4,8 @@ pub enum TurnMode {
     Simultaneous,
 }
 
-use geometry::*;
-use shared::*;
+use geometry::Cell;
+use shared::{IslandId, ShipId};
 #[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Action {

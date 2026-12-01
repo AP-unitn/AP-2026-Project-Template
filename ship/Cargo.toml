@@ -7,4 +7,4 @@ edition = "2024"
 geometry.workspace = true
 wind.workspace = true
 shared.workspace = true
-common_clues.workspace = true
+clue.workspace = true

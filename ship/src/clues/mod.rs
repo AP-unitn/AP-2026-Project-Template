@@ -1,8 +1,8 @@
 mod ship_candidate;
 use crate::clues::DeclareDecision::{Certain, Probable, Unknown};
 use crate::clues::ship_candidate::ShipCandidates;
-use common_clues::*;
-use geometry::*;
+use clue::Clue;
+use geometry::{Cell, DefaultMap, Map};
 use shared::{IslandId, ShipId};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -137,7 +137,7 @@ impl ClueInfos {
         }
 
         //dividiamo per il numero di ships che ha mandato almeno un indizio.
-        let div = self.ship_candidates.len();
+        let div = u32::try_from(self.ship_candidates.len()).unwrap_or(u32::MAX);
 
         let mut map: BTreeMap<Cell, u32> = BTreeMap::new();
         for candidate in self.ship_candidates.values() {
@@ -147,7 +147,7 @@ impl ClueInfos {
             }
         }
 
-        let mut sorted: Vec<(Cell, u32)> = map.iter().map(|(k, v)| (*k, *v / div as u32)).collect();
+        let mut sorted: Vec<(Cell, u32)> = map.iter().map(|(k, v)| (*k, *v / div)).collect();
 
         //sort per score decrescente e cell crescente.
         sorted.sort_by(|(cell_a, score_a), (cell_b, score_b)| score_b.cmp(score_a).then_with(|| cell_a.cmp(cell_b)));
@@ -195,10 +195,10 @@ impl ClueInfos {
         }
 
         //caso Certain: una sola cella rimasta dalle verificate
-        if self.candidates_cells.len() == 1 {
-            if let Some(c) = self.candidates_cells.iter().next() {
-                return Certain(*c);
-            }
+        if self.candidates_cells.len() == 1
+            && let Some(c) = self.candidates_cells.iter().next()
+        {
+            return Certain(*c);
         }
 
         /*
@@ -223,7 +223,7 @@ impl ClueInfos {
         //scegliamo una via di mezzo come direbbe Montresor
 
         //da qui in poi abbiamo almeno due candidati
-        let quota: u32 = rank.as_slice()[1..].iter().map(|(c, w)| w).sum();
+        let quota: u32 = rank.as_slice()[1..].iter().map(|(_, w)| w).sum();
 
         if (rank[0].1 / quota) * 100 < QUOTA_PCT {
             return Unknown;
