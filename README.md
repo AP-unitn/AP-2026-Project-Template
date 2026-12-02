@@ -1,50 +1,67 @@
-# Project Template
+# Team Whole Lotta Panic
 
-This repository is a template for **group and individual contributions** for the Advanced Programming course project, A.Y. 2026/2027.
+Advanced Programming Course Project  
+A.Y. 2026/2027
 
-## Getting Started
+## Members
 
-This repository **must be forked**.
-Do not create a new repository from scratch.
-You can rename the fork afterward if desired.
+- Ernesto Beltrami
+- Tommaso Martini
+- Marcu Chereji
+- Alessandro Roncato
 
-When initializing a library or binary crate, you must add the following crate-level attributes to the crate root:
+## Workspace
 
-- For a library crate, add them to `src/lib.rs`.
-- For a binary crate, add them to `src/main.rs`.
+The repository is a Cargo workspace. The root `Cargo.toml` lists the members, and each member has its own `Cargo.toml` and `src/`. The workspace shares one `Cargo.lock` and one `target/` directory.
 
+| Package | Role |
+| --- | --- |
+| `admiralty` | Schedules turns and coordinates communication. |
+| `cartographer` | Displays the map and ships. Its binary runs the current 2D preview. |
+| `chart` | Owns the game state and applies the rules. |
+| `harness` | Provides the entry point for assembling and running the game. |
+| `islands` | Holds the team's Island implementations. |
+| `ship` | Holds the team's Ship implementation. |
+
+Run Cargo commands from the repository root. Use `-p` to select one package or `--workspace` to check or test every member.
+
+```sh
+cargo check -p cartographer
+cargo test -p cartographer
+cargo run -p cartographer
+cargo test --workspace
 ```
-#![deny(unsafe_code)]
-#![deny(clippy::pedantic)]
+
+If the team adds a package, create it from the root with `cargo new --lib --edition 2024 --vcs none <name>` for a library, or use `--bin` for an executable. Verify that it appears in the root `workspace.members` list. The `--vcs none` flag keeps version control at the repository root.
+
+## Dependencies
+
+Add a dependency under `[dependencies]` in the `Cargo.toml` of the package that imports it. For example, `eframe` belongs in [`cartographer/Cargo.toml`](cartographer/Cargo.toml). If a dependency is used only by tests, put it under `[dev-dependencies]` in that package's manifest.
+
+For another package in this repository, use a relative path. For example, when the harness starts using the Chart, add this to the harness manifest:
+
+```toml
+[dependencies]
+chart = { path = "../chart" }
 ```
 
-These rules are part of the project's coding standards and must be present from the beginning of development.
+When two packages exchange types from the course's shared code, use the same Git URL and revision for the shared dependency. After changing dependencies, run `cargo check` and include the root `Cargo.lock` if it changed.
 
-## README Requirements
+## Before committing
 
-You may modify this `README.md` to document your project.
-At a minimum, clearly specify:
+Configure your editor to run `rustfmt` on save. From the workspace root, run:
 
-* The **group name**.
-* Which **component(s)** your repository implements.
-* Who **contributed to which component(s)**.
+```sh
+cargo fmt --all
+cargo fmt --all --check
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -W clippy::pedantic -D warnings
+```
 
-Feel free to add any additional information that helps explain the project, its structure, or how to use it.
+`cargo fmt` applies formatting and `--check` verifies it. `--locked` makes Cargo use the checked-in dependency resolution without updating the lockfile. The Clippy command includes test targets and fails on warnings.
 
-## AGENTS.md
+Review the diff before staging. Keep each commit focused on one change and check what you staged with `git diff --cached`. For example, `feat(cartographer): draw ships at the map corners` describes one change that can be reviewed on its own.
 
-You can modify `AGENTS.md`, but the current content must be kept as is.
+## Contributions
 
-## CLAUDE.md
-
-`CLAUDE.md` must import `@AGENTS.md` at the top.
-Do not remove it.
-
-## Rules for code in this repository
-
-These are the project's coding principles, and here they are enforced rather than encouraged.
-
-- **No `unsafe`.**
-- **No undocumented panics.** If a function can panic, say so in its doc comment and say when. Most things in here should not panic at all.
-- **rustfmt.** Configure your editor.
-- Before committing, `cargo fmt --all` must pass. If it does not pass, and the latest commit is not authored by the current user, make a single commit: `style: format code`.
+Contributions will be documented during development.
