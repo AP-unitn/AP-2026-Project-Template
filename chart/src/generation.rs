@@ -46,6 +46,11 @@ pub struct IslandSpec {
 /// Returns a `GenError` if the params are refues or the world not valid
 // TODO: make pub(crate) when the Chart::generate calls it
 pub fn generate(seed: Seed, params: &Params) -> Result<World, GenError> {
+    // checks that the ships cant see each other at the start of the game
+    if params.archipelago_radius <= params.vision_range {
+        return Err(GenError::VisionRangeTooHigh);
+    }
+
     let (generation_seed, weather_seed) = generate_seeds(seed);
     let _ = (generation_seed, weather_seed, params);
 
