@@ -1,0 +1,17 @@
+{
+    "editor.formatOnSave": true,
+    "editor.defaultFormatter": "rust-lang.rust-analyzer",
+
+    "rust-analyzer.check.command": "clippy",
+
+    "rust-analyzer.check.extraArgs": [
+        "--",
+        "-W",
+        "clippy::pedantic"
+    ],
+
+    "rust-analyzer.check.overrideCommand": null,
+
+    "rust-analyzer.diagnostics.enable": true,
+    "rust-analyzer.hover.actions.references.enable": true
+}
