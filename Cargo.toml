@@ -7,3 +7,4 @@ geometry = { package = "ap-2026-common-code-geometry", git = "https://github.com
 shared = { package = "ap-2026-common-code-shared", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "940ae812debc50841638c35f149efcbef7619202" }
 wind = { package = "ap-2026-common-code-wind", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "940ae812debc50841638c35f149efcbef7619202" }
 clue = { package = "ap-2026-common-code-clues", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "940ae812debc50841638c35f149efcbef7619202" }
+chart = { git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", branch = "conformance-feat-chart-ok", rev = "05cb99a0c0cf2402715bafe684a5fde32f2a879d" }
