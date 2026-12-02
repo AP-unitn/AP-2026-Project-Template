@@ -1,0 +1,7 @@
+[package]
+name = "AP-2026-Rust-In-Peace"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ap-2026-common-code = { git = "https://github.com/AP-unitn/AP-2026-Common-Code.git", version = "0.1.0" }
