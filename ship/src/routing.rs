@@ -129,14 +129,20 @@ impl SearchParams {
 ///
 /// This is the entry point of the routing: it turns `goal` into the
 /// condition used by [`shortest_path`], and the outcome of the search
-/// into a [`NavigationPlan`]. `params` is passed on unchanged: see
+/// into a [`NavigationPlan`]. `occupied` and `params` are passed on unchanged: see
 /// [`SearchParams`] and [`shortest_path`] for rounds, wind, rocks and `budget`.
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "The coordinator does not call the routing yet")
 )]
-pub(crate) fn plan_route(map: &impl Map, start: Cell, goal: NavGoal, params: SearchParams) -> NavigationPlan {
-    let outcome = shortest_path(map, start, |cell| goal.is_reached(map, cell), params);
+pub(crate) fn plan_route(
+    map: &impl Map,
+    start: Cell,
+    goal: NavGoal,
+    occupied: &[Cell],
+    params: SearchParams,
+) -> NavigationPlan {
+    let outcome = shortest_path(map, start, |cell| goal.is_reached(map, cell), occupied, params);
 
     match outcome {
         SearchOutcome::Found { route, hit_rock } => {

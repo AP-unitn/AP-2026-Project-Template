@@ -154,7 +154,7 @@ fn starting_adjacent_to_island() {
     let target = IslandId(1);
 
     assert_eq!(
-        shortest_path(&map, start, reach_island(&map, target), PARAMS),
+        shortest_path(&map, start, reach_island(&map, target), &[], PARAMS),
         SearchOutcome::Found {
             route: vec![],
             hit_rock: false
@@ -171,7 +171,7 @@ fn starting_from_land() {
     let target = IslandId(1);
 
     assert_eq!(
-        shortest_path(&map, start, reach_island(&map, target), PARAMS),
+        shortest_path(&map, start, reach_island(&map, target), &[], PARAMS),
         SearchOutcome::NoRoute
     );
 }
@@ -184,7 +184,7 @@ fn starting_from_out_of_bounds() {
     let target = IslandId(1);
 
     assert_eq!(
-        shortest_path(&map, start, reach_island(&map, target), PARAMS),
+        shortest_path(&map, start, reach_island(&map, target), &[], PARAMS),
         SearchOutcome::NoRoute
     );
 }
@@ -195,7 +195,7 @@ fn route_to_distant_island_is_valid() {
     let start = Cell { q: 0, r: 0 };
     let target = IslandId(3);
 
-    let SearchOutcome::Found { route, .. } = shortest_path(&map, start, reach_island(&map, target), PARAMS) else {
+    let SearchOutcome::Found { route, .. } = shortest_path(&map, start, reach_island(&map, target), &[], PARAMS) else {
         panic!("a route to island 3 should exist");
     };
 
@@ -208,7 +208,7 @@ fn route_to_distant_island_is_valid() {
 fn route_upwind_takes_two_steps() {
     let (map, start, target) = upwind_setup();
 
-    let SearchOutcome::Found { route, .. } = shortest_path(&map, start, reach_island(&map, target), PARAMS) else {
+    let SearchOutcome::Found { route, .. } = shortest_path(&map, start, reach_island(&map, target), &[], PARAMS) else {
         panic!("a route to island 1 should exist");
     };
 
@@ -234,7 +234,7 @@ fn route_with_wind_takes_one_step() {
 
     let map = test_map(&special);
 
-    let SearchOutcome::Found { route, .. } = shortest_path(&map, start, reach_island(&map, target), PARAMS) else {
+    let SearchOutcome::Found { route, .. } = shortest_path(&map, start, reach_island(&map, target), &[], PARAMS) else {
         panic!("a route to island 1 should exist");
     };
 
@@ -256,6 +256,7 @@ fn route_upwind_with_one_action_is_none() {
             &map,
             start,
             reach_island(&map, target),
+            &[],
             SearchParams {
                 last_round: START_ROUND,
                 ..PARAMS
@@ -274,6 +275,7 @@ fn route_upwind_with_just_enough_actions_takes_two_steps() {
         &map,
         start,
         reach_island(&map, target),
+        &[],
         SearchParams {
             last_round: START_ROUND + 1,
             ..PARAMS
@@ -301,7 +303,8 @@ fn starting_from_rock_can_leave() {
 
     let map = test_map(&special);
 
-    let SearchOutcome::Found { route, .. } = shortest_path(&map, rock.0, reach_island(&map, target), PARAMS) else {
+    let SearchOutcome::Found { route, .. } = shortest_path(&map, rock.0, reach_island(&map, target), &[], PARAMS)
+    else {
         panic!("a route to island 3 should exist");
     };
 
@@ -317,7 +320,7 @@ fn starting_from_rock_can_leave() {
 fn island_surrounded_by_rocks_is_unreachable() {
     let (map, start, target) = surrounded_island_setup();
 
-    let route = shortest_path(&map, start, reach_island(&map, target), PARAMS);
+    let route = shortest_path(&map, start, reach_island(&map, target), &[], PARAMS);
 
     // `None` is the expected value for now, because the current implementation
     // of `shortest_path()` doesn't let the ship navigate on rocks.
@@ -337,7 +340,7 @@ fn route_to_cell_with_wind_takes_one_step() {
     let start = Cell { q: 0, r: 0 };
     let goal_cell = start.neighbour(wind);
 
-    let SearchOutcome::Found { route, .. } = shortest_path(&map, start, |cell| cell == goal_cell, PARAMS) else {
+    let SearchOutcome::Found { route, .. } = shortest_path(&map, start, |cell| cell == goal_cell, &[], PARAMS) else {
         panic!("a route to the goal cell should exist");
     };
 
@@ -358,6 +361,7 @@ fn starting_adjacent_to_island_with_no_budget() {
         &map,
         start,
         reach_island(&map, target),
+        &[],
         SearchParams { budget: 0, ..PARAMS },
     );
 
@@ -379,6 +383,7 @@ fn route_upwind_with_budget_one_is_exhausted() {
         &map,
         start,
         reach_island(&map, target),
+        &[],
         SearchParams { budget: 1, ..PARAMS },
     );
 
@@ -401,6 +406,7 @@ fn small_budget_on_unreachable_island_is_exhausted() {
         &map,
         start,
         reach_island(&map, target),
+        &[],
         SearchParams { budget: 10, ..PARAMS },
     );
 
@@ -432,6 +438,7 @@ fn route_with_rock_allowed_avoids_it_when_as_short() {
         &map,
         start,
         |cell| cell == goal_cell,
+        &[],
         SearchParams {
             allow_rock_hit: true,
             ..PARAMS
@@ -462,6 +469,7 @@ fn surrounded_island_is_reached_with_rock_allowed() {
         &map,
         start,
         reach_island(&map, target),
+        &[],
         SearchParams {
             allow_rock_hit: true,
             ..PARAMS
@@ -485,11 +493,12 @@ fn surrounded_island_is_reached_with_rock_allowed() {
 fn route_without_rocks_is_unchanged_with_rock_allowed() {
     let (map, start, target) = upwind_setup();
 
-    let without = shortest_path(&map, start, reach_island(&map, target), PARAMS);
+    let without = shortest_path(&map, start, reach_island(&map, target), &[], PARAMS);
     let with = shortest_path(
         &map,
         start,
         reach_island(&map, target),
+        &[],
         SearchParams {
             allow_rock_hit: true,
             ..PARAMS
@@ -649,7 +658,7 @@ fn flee_on_from_cell_is_not_reached() {
 fn plan_route_upwind_reaches_goal_in_two_rounds() {
     let (map, start, target) = upwind_setup();
 
-    let plan = plan_route(&map, start, NavGoal::ReachIsland(target), PARAMS);
+    let plan = plan_route(&map, start, NavGoal::ReachIsland(target), &[], PARAMS);
 
     assert_eq!(plan.status, RouteStatus::ReachedGoal);
 
@@ -668,6 +677,7 @@ fn plan_route_with_small_budget_is_exhausted() {
         &map,
         start,
         NavGoal::ReachIsland(target),
+        &[],
         SearchParams { budget: 1, ..PARAMS },
     );
 
@@ -680,7 +690,7 @@ fn plan_route_with_small_budget_is_exhausted() {
 fn plan_route_to_surrounded_island_finds_no_route() {
     let (map, start, target) = surrounded_island_setup();
 
-    let plan = plan_route(&map, start, NavGoal::ReachIsland(target), PARAMS);
+    let plan = plan_route(&map, start, NavGoal::ReachIsland(target), &[], PARAMS);
 
     assert_eq!(plan.status, RouteStatus::NoRouteWithinHorizon);
 
@@ -695,6 +705,7 @@ fn plan_route_to_surrounded_island_with_rock_allowed_hits_rock() {
         &map,
         start,
         NavGoal::ReachIsland(target),
+        &[],
         SearchParams {
             allow_rock_hit: true,
             ..PARAMS
@@ -791,10 +802,83 @@ fn plan_route_with_params_from_world_reaches_goal() {
         world.map(),
         snapshot.me().position(),
         NavGoal::ReachIsland(target),
+        &[],
         params,
     );
 
     assert_eq!(plan.status, RouteStatus::ReachedGoal);
     assert_eq!(plan.eta, Some(2));
     assert_valid_route(world.map(), start, target, START_ROUND, LAST_ROUND, SEED, &plan.steps);
+}
+
+#[test]
+fn ship_on_goal_cell_delays_the_route_by_one_round() {
+    let map = test_map(&[]);
+    let wind = wind_at(SEED, START_ROUND);
+
+    let start = Cell { q: 0, r: 0 };
+    // Downwind: one move away, but a ship is sitting there now.
+    let goal_cell = start.neighbour(wind);
+
+    let SearchOutcome::Found { route, .. } = shortest_path(&map, start, |cell| cell == goal_cell, &[goal_cell], PARAMS)
+    else {
+        panic!("a route to the goal cell should exist");
+    };
+
+    // The wind turns at most one step per round, so in the second round the
+    // move along `wind` is still open: holding and then moving always works.
+    assert_eq!(route.len(), 2, "the occupied cell cannot be entered in the first round");
+    assert_ne!(route[0], RouteStep::Move(goal_cell));
+    assert_eq!(route[1], RouteStep::Move(goal_cell));
+}
+
+#[test]
+fn ship_on_every_neighbour_still_allows_holding() {
+    let map = test_map(&[]);
+    let wind = wind_at(SEED, START_ROUND);
+
+    let start = Cell { q: 0, r: 0 };
+    let goal_cell = start.neighbour(wind);
+    let occupied = start.neighbours();
+
+    let SearchOutcome::Found { route, .. } = shortest_path(&map, start, |cell| cell == goal_cell, &occupied, PARAMS)
+    else {
+        panic!("a route to the goal cell should exist");
+    };
+
+    assert_eq!(route, vec![RouteStep::Hold, RouteStep::Move(goal_cell)]);
+}
+
+#[test]
+fn ship_is_ignored_after_the_first_step() {
+    let map = test_map(&[]);
+    let wind = wind_at(SEED, START_ROUND);
+
+    let start = Cell { q: 0, r: 0 };
+    // Two cells downwind: the occupied cell can only be entered by the second step.
+    let goal_cell = start.neighbour(wind).neighbour(wind);
+
+    let free = shortest_path(&map, start, |cell| cell == goal_cell, &[], PARAMS);
+    let with_ship = shortest_path(&map, start, |cell| cell == goal_cell, &[goal_cell], PARAMS);
+
+    let SearchOutcome::Found { ref route, .. } = with_ship else {
+        panic!("a route to the goal cell should exist");
+    };
+    assert_eq!(route.len(), 2, "the other ship may have moved by the second round");
+    assert_eq!(with_ship, free);
+}
+
+#[test]
+fn plan_route_avoids_ship_on_first_step() {
+    let map = test_map(&[]);
+    let wind = wind_at(SEED, START_ROUND);
+
+    let start = Cell { q: 0, r: 0 };
+    let goal_cell = start.neighbour(wind);
+
+    let plan = plan_route(&map, start, NavGoal::ReachCell(goal_cell), &[goal_cell], PARAMS);
+
+    assert_eq!(plan.status, RouteStatus::ReachedGoal);
+    assert_eq!(plan.eta, Some(2));
+    assert_ne!(plan.steps.first(), Some(&RouteStep::Move(goal_cell)));
 }

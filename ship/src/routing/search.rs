@@ -54,6 +54,11 @@ struct RouteState {
 /// on the course shut by the wind is never taken. `is_goal` is only called
 /// on water cells.
 ///
+/// `occupied` lists the cells where other ships are now. The first step
+/// never moves into one of them, since such a move would be rejected.
+/// The later steps ignore them, because the other ships move too: the
+/// route is meant to be planned again in each round, with fresh positions.
+///
 /// `allow_rock_hit` lets the route enter one rock. A rock takes half of the
 /// initial hull, rounded up, so a second one would always sink the ship:
 /// a route never enters more than one. Pass `true` only if the ship survives
@@ -71,6 +76,7 @@ pub(super) fn shortest_path(
     map: &impl Map,
     start: Cell,
     is_goal: impl Fn(Cell) -> bool,
+    occupied: &[Cell],
     params: SearchParams,
 ) -> SearchOutcome {
     if !map.is_water(start) {
@@ -108,7 +114,7 @@ pub(super) fn shortest_path(
     while let Some(state) = queue.pop_front() {
         // States leave the queue in order of round, so once a goal is found
         // the other goals of its round are already queued. A goal that entered
-        // a rock is kept in `best` while they are looked at: one that di not
+        // a rock is kept in `best` while they are looked at: one that did not
         // is better and is returned at once. The search ends with the round.
         if best.is_some_and(|best| state.round > best.round) {
             break;
@@ -167,6 +173,10 @@ pub(super) fn shortest_path(
             }
 
             let neighbour = state.cell.neighbour(direction);
+
+            if state.round == start_round && occupied.contains(&neighbour) {
+                continue;
+            }
 
             // Clear water is free. Entering a rock costs half of the initial
             // hull, rounded up, so a second rock would always sink the ship:
