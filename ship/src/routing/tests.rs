@@ -1,5 +1,7 @@
+use super::search::DIRECTIONS;
 use super::*;
-use geometry::DefaultMap;
+use geometry::{DefaultMap, Direction};
+use wind::wind_at;
 
 const MAP_RADIUS: u32 = 16;
 const ISLANDS: [(Cell, Terrain); 3] = [
