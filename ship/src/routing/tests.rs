@@ -42,6 +42,14 @@ fn test_map(special: &[(Cell, Terrain)]) -> DefaultMap {
     .expect("test map should be valid")
 }
 
+/// Map of the given radius, all clear water.
+fn open_map(radius: u32) -> DefaultMap {
+    let origin = Cell { q: 0, r: 0 };
+
+    DefaultMap::try_new(radius, origin.disc(radius).map(|cell| (cell, Terrain::Clear)))
+        .expect("test map should be valid")
+}
+
 /// Map with island 1 two cells upwind of the origin in [`START_ROUND`].
 /// Returns the map, the start cell (the origin) and the target island.
 fn upwind_setup() -> (DefaultMap, Cell, IslandId) {
@@ -79,6 +87,7 @@ fn surrounded_island_setup() -> (DefaultMap, Cell, IslandId) {
     (map, start, target)
 }
 
+/// Goal condition for [`shortest_path`]: whether a cell is next to island `target`.
 fn reach_island(map: &impl Map, target: IslandId) -> impl Fn(Cell) -> bool {
     move |cell| NavGoal::ReachIsland(target).is_reached(map, cell)
 }
@@ -989,4 +998,88 @@ fn legal_moves_are_empty_when_hemmed_in() {
     let snapshot = snapshot_at_origin(Direction::East).build();
 
     assert_eq!(legal_moves(&world, &snapshot), vec![]);
+}
+
+#[test]
+#[ignore = "slow: run with --release -- --ignored --nocapture"]
+fn bfs_time_on_map_with_radius_400() {
+    use std::time::Instant;
+
+    let map = open_map(400);
+
+    let origin = Cell { q: 0, r: 0 };
+    let goal = Cell { q: 120, r: 0 };
+
+    // Typical case: goal is 120 cells distant from origin,
+    // thus it should be reached within 200 rounds
+    let started = Instant::now();
+    let outcome = shortest_path(
+        &map,
+        origin,
+        |cell| cell == goal,
+        &[],
+        SearchParams {
+            last_round: 200,
+            ..PARAMS
+        },
+    );
+    let elapsed = started.elapsed();
+
+    let SearchOutcome::Found { route, .. } = &outcome else {
+        panic!("a route should be found");
+    };
+
+    println!("typical case: {elapsed:?}, {} steps", route.len());
+
+    // Worst case: goal is 201 cells distant from origin,
+    // thus it should not be reached within 200 rounds
+    let goal = Cell { q: 201, r: 0 };
+
+    let started = Instant::now();
+    let outcome = shortest_path(
+        &map,
+        origin,
+        |cell| cell == goal,
+        &[],
+        SearchParams {
+            last_round: 200,
+            ..PARAMS
+        },
+    );
+    let elapsed = started.elapsed();
+
+    assert_eq!(
+        outcome,
+        SearchOutcome::NoRoute,
+        "with distant goal, no route should be found"
+    );
+
+    println!("worst case: {elapsed:?}, {outcome:?}");
+
+    // Estimate the number of states expanded per ms,
+    // dividing a fixed, surely exhausted `budget` by `elapsed`.
+    let budget: u32 = 1_000_000;
+
+    let started = Instant::now();
+    let outcome = shortest_path(
+        &map,
+        origin,
+        |cell| cell == goal,
+        &[],
+        SearchParams {
+            budget: budget as usize,
+            last_round: 200,
+            ..PARAMS
+        },
+    );
+    let elapsed = started.elapsed();
+
+    assert_eq!(
+        outcome,
+        SearchOutcome::BudgetExhausted,
+        "with a budget smaller than the full search and distant goal, budget should be exhausted"
+    );
+
+    let states_per_ms = f64::from(budget) / (elapsed.as_secs_f64() * 1000.0);
+    println!("{budget} states in {elapsed:?}: {states_per_ms:.0} states/ms");
 }
