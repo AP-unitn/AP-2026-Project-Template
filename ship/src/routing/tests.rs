@@ -882,3 +882,111 @@ fn plan_route_avoids_ship_on_first_step() {
     assert_eq!(plan.eta, Some(2));
     assert_ne!(plan.steps.first(), Some(&RouteStep::Move(goal_cell)));
 }
+
+/// Snapshot of a ship at the origin, in [`START_ROUND`], under `wind`.
+fn snapshot_at_origin(wind: Direction) -> SnapshotBuilder {
+    SnapshotBuilder::new()
+        .round(START_ROUND)
+        .my_position(Cell { q: 0, r: 0 })
+        .wind(wind)
+}
+
+#[test]
+fn legal_moves_in_open_sea_are_all_but_upwind() {
+    let world = test_world(test_map(&[]), LAST_ROUND, SEED);
+    let here = Cell { q: 0, r: 0 };
+    // The wind blows towards east, so the course to the west is shut.
+    let snapshot = snapshot_at_origin(Direction::East).build();
+
+    assert_eq!(
+        legal_moves(&world, &snapshot),
+        vec![
+            here.neighbour(Direction::East),
+            here.neighbour(Direction::NorthEast),
+            here.neighbour(Direction::NorthWest),
+            here.neighbour(Direction::SouthWest),
+            here.neighbour(Direction::SouthEast),
+        ]
+    );
+}
+
+#[test]
+fn legal_moves_exclude_land() {
+    let here = Cell { q: 0, r: 0 };
+    let island = here.neighbour(Direction::East);
+    let cliff = here.neighbour(Direction::NorthEast);
+    let special = [(island, Terrain::Island(IslandId(1))), (cliff, Terrain::Cliff)];
+    let world = test_world(test_map(&special), LAST_ROUND, SEED);
+    let snapshot = snapshot_at_origin(Direction::East).build();
+
+    let moves = legal_moves(&world, &snapshot);
+
+    assert!(!moves.contains(&island), "an island cannot be entered");
+    assert!(!moves.contains(&cliff), "a cliff cannot be entered");
+    assert_eq!(moves.len(), 3);
+}
+
+#[test]
+fn legal_moves_include_rock() {
+    let here = Cell { q: 0, r: 0 };
+    let rock = here.neighbour(Direction::East);
+    let world = test_world(test_map(&[(rock, Terrain::Rock)]), LAST_ROUND, SEED);
+    let snapshot = snapshot_at_origin(Direction::East).build();
+
+    // Entering a rock is legal, only costly: the caller decides.
+    assert!(legal_moves(&world, &snapshot).contains(&rock));
+}
+
+#[test]
+fn legal_moves_exclude_cells_with_visible_ships() {
+    let world = test_world(test_map(&[]), LAST_ROUND, SEED);
+    let here = Cell { q: 0, r: 0 };
+    let occupied = here.neighbour(Direction::SouthEast);
+    let snapshot = snapshot_at_origin(Direction::East)
+        .add_visible_ship(ShipId(2), occupied)
+        .build();
+
+    let moves = legal_moves(&world, &snapshot);
+
+    assert!(!moves.contains(&occupied), "two ships may never share a cell");
+    assert_eq!(moves.len(), 4);
+}
+
+#[test]
+fn legal_moves_exclude_cells_outside_the_map() {
+    let world = test_world(test_map(&[]), LAST_ROUND, SEED);
+    // On the eastern edge: the cells to the east, north-east and south-east are
+    // outside the map, and the one to the west is shut by the wind.
+    let here = Cell {
+        q: i32::try_from(MAP_RADIUS).expect("the map radius fits in i32"),
+        r: 0,
+    };
+    let snapshot = SnapshotBuilder::new()
+        .round(START_ROUND)
+        .my_position(here)
+        .wind(Direction::East)
+        .build();
+
+    assert_eq!(
+        legal_moves(&world, &snapshot),
+        vec![
+            here.neighbour(Direction::NorthWest),
+            here.neighbour(Direction::SouthWest)
+        ]
+    );
+}
+
+#[test]
+fn legal_moves_are_empty_when_hemmed_in() {
+    let here = Cell { q: 0, r: 0 };
+    // Land on every side but the west, and the west is shut by the wind.
+    let special: Vec<(Cell, Terrain)> = DIRECTIONS
+        .iter()
+        .filter(|&&direction| direction != Direction::West)
+        .map(|&direction| (here.neighbour(direction), Terrain::Cliff))
+        .collect();
+    let world = test_world(test_map(&special), LAST_ROUND, SEED);
+    let snapshot = snapshot_at_origin(Direction::East).build();
+
+    assert_eq!(legal_moves(&world, &snapshot), vec![]);
+}

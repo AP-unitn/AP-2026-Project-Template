@@ -10,7 +10,7 @@ use crate::world::{GameSnapshot, StaticWorld};
 
 mod search;
 
-use search::{SearchOutcome, shortest_path};
+use search::{DIRECTIONS, SearchOutcome, shortest_path};
 
 /// Where a route should lead: each goal decides which cells end the route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -170,6 +170,41 @@ pub(crate) fn plan_route(
             hits_rock: false,
         },
     }
+}
+
+/// Returns the cells the ship can move to in the current round of `snapshot`.
+///
+/// A cell is returned when it is a neighbour of the ship, it is water inside
+/// the map, the course to it is not shut by the wind of `snapshot`, and no
+/// visible ship is in it. Rocks are water, so they are returned too: entering
+/// one is legal, only costly, and checking for them is left to the caller.
+///
+/// The cells follow a fixed order of directions, so the result is
+/// deterministic. It is empty when the ship cannot move at all.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "The coordinator does not call the routing yet")
+)]
+pub(crate) fn legal_moves(world: &StaticWorld, snapshot: &GameSnapshot) -> Vec<Cell> {
+    let wind = snapshot.wind();
+
+    let here = snapshot.me().position();
+
+    let mut moves = vec![];
+
+    for direction in DIRECTIONS {
+        let neighbour = here.neighbour(direction);
+
+        let is_neighbour_water = world.map().is_water(neighbour);
+        let is_neighbour_upwind = direction.relative_angle(wind) == 3;
+        let is_neighbour_occupied = snapshot.visible_ships().iter().any(|ship| ship.position() == neighbour);
+
+        if is_neighbour_water && !is_neighbour_upwind && !is_neighbour_occupied {
+            moves.push(neighbour);
+        }
+    }
+
+    moves
 }
 
 /// One action of a route, taking one round.
