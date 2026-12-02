@@ -1,11 +1,12 @@
 use crate::world::WorldModel;
 use shared::ShipId;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Default)]
 pub(crate) struct DiplomaticReport {
     pub(crate) danger: bool,
     // TODO: opponent_assessments
-    // TODO: suggested_alliance
+    // TODO: suggested_alliance// fatto
     // TODO: suggested_messages
     // TODO: policy_constraints
 }
@@ -66,6 +67,36 @@ impl SenderReputation {
     }
 }
 
+// second part
+struct Reputation {
+    reputation: BTreeMap<ShipId, SenderReputation>,
+}
+
+impl Reputation {
+    fn new() -> Self {
+        Self {
+            reputation: BTreeMap::new(),
+        }
+    }
+    fn register_claim(&mut self, sender: ShipId) {
+        if let Some(result) = self.reputation.get_mut(&sender) {
+            result.register_claim();
+        } else {
+            let mut struttura = SenderReputation::new(sender);
+            struttura.register_claim();
+            self.reputation.insert(sender, struttura);
+        }
+    }
+    fn register_contradiction(&mut self, sender: ShipId) {
+        if let Some(result) = self.reputation.get_mut(&sender) {
+            result.register_contradiction();
+        }
+    }
+    fn get_reputation(&self, sender: ShipId) -> Option<&SenderReputation> {
+        // option sender reputation
+        self.reputation.get(&sender)
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,5 +175,110 @@ mod tests {
         sr.register_contradiction();
 
         assert_eq!(sr.contradiction_rate(), Some(1.0));
+    }
+
+    #[test]
+    fn test_empty_reputation() {
+        let repudation_nuova = Reputation::new();
+        assert!(repudation_nuova.reputation.is_empty());
+    }
+
+    #[test]
+    fn test_register_new_sender() {
+        let mut rep = Reputation::new();
+
+        rep.register_claim(ShipId(1));
+
+        assert_eq!(rep.reputation.len(), 1);
+
+        let sr = rep.get_reputation(ShipId(1)).expect("Sender should exist");
+
+        assert_eq!(sr.claims, 1);
+        assert_eq!(sr.contradicted, 0);
+    }
+    #[test]
+    fn test_register_existing_sender() {
+        let mut rep = Reputation::new();
+
+        rep.register_claim(ShipId(1));
+        rep.register_claim(ShipId(1));
+        rep.register_claim(ShipId(1));
+
+        assert_eq!(rep.reputation.len(), 1);
+
+        let sr = rep.get_reputation(ShipId(1)).expect("Sender should exist");
+
+        assert_eq!(sr.claims, 3);
+        assert_eq!(sr.contradicted, 0);
+    }
+    #[test]
+    fn test_multiple_senders() {
+        let mut rep = Reputation::new();
+
+        rep.register_claim(ShipId(1));
+        rep.register_claim(ShipId(1));
+        rep.register_claim(ShipId(1));
+
+        rep.register_claim(ShipId(2));
+        rep.register_claim(ShipId(2));
+
+        rep.register_claim(ShipId(3));
+
+        assert_eq!(rep.reputation.len(), 3);
+
+        let sr1 = rep.get_reputation(ShipId(1)).expect("Sender should exist");
+
+        assert_eq!(sr1.claims, 3);
+        assert_eq!(sr1.contradicted, 0);
+
+        let sr2 = rep.get_reputation(ShipId(2)).expect("Sender should exist");
+
+        assert_eq!(sr2.claims, 2);
+        assert_eq!(sr2.contradicted, 0);
+
+        let sr3 = rep.get_reputation(ShipId(3)).expect("Sender should exist");
+
+        assert_eq!(sr3.claims, 1);
+        assert_eq!(sr3.contradicted, 0);
+    }
+    #[test]
+    fn test_unknown_sender() {
+        let mut rep = Reputation::new();
+
+        rep.register_claim(ShipId(1));
+
+        assert_eq!(rep.reputation.len(), 1);
+
+        let sr1 = rep.get_reputation(ShipId(2));
+        assert!(sr1.is_none());
+    }
+    #[test]
+    fn test_contradiction_unknown_sender() {
+        let mut rep = Reputation::new();
+
+        rep.register_contradiction(ShipId(1));
+
+        assert_eq!(rep.reputation.len(), 0);
+    }
+    #[test]
+    fn test_sender_contradiction() {
+        let mut rep = Reputation::new();
+
+        rep.register_claim(ShipId(1));
+        rep.register_claim(ShipId(1));
+        rep.register_claim(ShipId(1));
+
+        rep.register_claim(ShipId(2));
+        rep.register_claim(ShipId(2));
+
+        rep.register_contradiction(ShipId(1));
+        rep.register_contradiction(ShipId(1));
+
+        let sr1 = rep.get_reputation(ShipId(1)).expect("Sender should exist");
+        let sr2 = rep.get_reputation(ShipId(2)).expect("Sender should exist");
+        assert_eq!(sr1.claims, 3);
+        assert_eq!(sr1.contradicted, 2);
+        assert_eq!(sr2.claims, 2);
+        assert_eq!(sr2.contradicted, 0);
     }
 }
