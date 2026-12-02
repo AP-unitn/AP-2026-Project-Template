@@ -1,6 +1,8 @@
 use super::search::DIRECTIONS;
 use super::*;
+use crate::world::test_support::SnapshotBuilder;
 use geometry::{DefaultMap, Direction};
+use shared::{Params, ShipId};
 use wind::wind_at;
 
 const MAP_RADIUS: u32 = 16;
@@ -702,4 +704,97 @@ fn plan_route_to_surrounded_island_with_rock_allowed_hits_rock() {
     assert_eq!(plan.status, RouteStatus::ReachedGoal);
 
     assert!(plan.hits_rock, "every cell next to island 3 is a rock");
+}
+
+/// World with the given map, round cap and weather seed. The ship ids and
+/// the other game parameters are not read by the routing.
+fn test_world(map: DefaultMap, round_cap: Round, weather_seed: Seed) -> StaticWorld {
+    let params = Params::default().with_round_cap(round_cap);
+
+    StaticWorld::new(ShipId(1), vec![ShipId(1)], params, map, weather_seed)
+}
+
+#[test]
+fn from_world_takes_rounds_and_seed_from_world_and_snapshot() {
+    // Values all different from each other, so that a swapped field is caught.
+    let world = test_world(test_map(&[]), 120, 77);
+    // Full hull: a rock hit is survived, so the caller's choice is kept.
+    let snapshot = SnapshotBuilder::new()
+        .round(15)
+        .hull(world.params().hull_strength)
+        .build();
+
+    let params = SearchParams::from_world(&world, &snapshot, true, 500);
+
+    assert_eq!(
+        params,
+        SearchParams {
+            start_round: 15,
+            last_round: 120,
+            weather_seed: 77,
+            allow_rock_hit: true,
+            budget: 500,
+        }
+    );
+}
+
+#[test]
+fn from_world_keeps_rocks_forbidden_with_full_hull() {
+    let world = test_world(test_map(&[]), LAST_ROUND, SEED);
+    let snapshot = SnapshotBuilder::new()
+        .round(START_ROUND)
+        .hull(world.params().hull_strength)
+        .build();
+
+    let params = SearchParams::from_world(&world, &snapshot, false, BUDGET);
+
+    assert!(!params.allow_rock_hit);
+}
+
+#[test]
+fn from_world_forbids_rocks_when_hit_would_sink() {
+    let world = test_world(test_map(&[]), LAST_ROUND, SEED);
+    // The hit would bring the hull exactly to zero.
+    let snapshot = SnapshotBuilder::new()
+        .round(START_ROUND)
+        .hull(world.params().rock_damage())
+        .build();
+
+    let params = SearchParams::from_world(&world, &snapshot, true, BUDGET);
+
+    assert!(!params.allow_rock_hit, "a hit that leaves no hull must not be planned");
+}
+
+#[test]
+fn from_world_allows_rocks_when_hit_leaves_one_hull_point() {
+    let world = test_world(test_map(&[]), LAST_ROUND, SEED);
+    let snapshot = SnapshotBuilder::new()
+        .round(START_ROUND)
+        .hull(world.params().rock_damage() + 1)
+        .build();
+
+    let params = SearchParams::from_world(&world, &snapshot, true, BUDGET);
+
+    assert!(params.allow_rock_hit);
+}
+
+#[test]
+fn plan_route_with_params_from_world_reaches_goal() {
+    let (map, start, target) = upwind_setup();
+    let world = test_world(map, LAST_ROUND, SEED);
+    let snapshot = SnapshotBuilder::new().round(START_ROUND).my_position(start).build();
+
+    let params = SearchParams::from_world(&world, &snapshot, ALLOW_ROCK_HIT, BUDGET);
+    assert_eq!(params, PARAMS);
+
+    let plan = plan_route(
+        world.map(),
+        snapshot.me().position(),
+        NavGoal::ReachIsland(target),
+        params,
+    );
+
+    assert_eq!(plan.status, RouteStatus::ReachedGoal);
+    assert_eq!(plan.eta, Some(2));
+    assert_valid_route(world.map(), start, target, START_ROUND, LAST_ROUND, SEED, &plan.steps);
 }

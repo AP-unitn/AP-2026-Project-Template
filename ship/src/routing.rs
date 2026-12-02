@@ -6,6 +6,8 @@
 use geometry::{Cell, Map, Terrain};
 use shared::{IslandId, Round, Seed};
 
+use crate::world::{GameSnapshot, StaticWorld};
+
 mod search;
 
 use search::{SearchOutcome, shortest_path};
@@ -93,6 +95,34 @@ pub(crate) struct SearchParams {
     pub(crate) allow_rock_hit: bool,
     /// The largest number of states the search may expand.
     pub(crate) budget: usize,
+}
+
+impl SearchParams {
+    /// Builds the parameters of a search that starts in the current round
+    /// of `snapshot` and may last until the round cap of the game.
+    ///
+    /// The weather seed is taken from `world`, and `budget` is copied unchanged.
+    /// A rock may be entered only if the caller allows it with `allow_rock_hit`
+    /// and the ship would survive the hit, that is its current hull is greater
+    /// than the rock damage: otherwise `allow_rock_hit` is set to `false`.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "The coordinator does not call the routing yet")
+    )]
+    pub(crate) fn from_world(
+        world: &StaticWorld,
+        snapshot: &GameSnapshot,
+        allow_rock_hit: bool,
+        budget: usize,
+    ) -> Self {
+        Self {
+            start_round: snapshot.round(),
+            last_round: world.params().round_cap,
+            weather_seed: world.weather_seed(),
+            allow_rock_hit: allow_rock_hit && snapshot.me().hull() > world.params().rock_damage(),
+            budget,
+        }
+    }
 }
 
 /// Plans a route from `start` towards `goal`, taking the fewest rounds.
