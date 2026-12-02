@@ -224,13 +224,33 @@ fn shortest_path(map: &impl Map, start: Cell, is_goal: impl Fn(Cell) -> bool, pa
 
     let mut remaining_budget = budget;
 
+    let mut best: Option<RouteState> = None;
+
     while let Some(state) = queue.pop_front() {
+        // States leave the queue in order of round, so once a goal is found
+        // the other goals of its round are already queued. A goal that entered
+        // a rock is kept in `best` while they are looked at: one that di not
+        // is better and is returned at once. The search ends with the round.
+        if best.is_some_and(|best| state.round > best.round) {
+            break;
+        }
+
         // Checked when a state is popped out of the queue, so that a route
         // starting on a goal is empty. `is_goal` is only called on water
         // cells: the start is checked above, and only water is entered.
         if is_goal(state.cell) {
-            return rebuild_route(&predecessors, start_state, state)
-                .map_or(SearchOutcome::NoRoute, SearchOutcome::Found);
+            if !state.hit_rock {
+                return rebuild_route(&predecessors, start_state, state)
+                    .map_or(SearchOutcome::NoRoute, SearchOutcome::Found);
+            }
+
+            if best.is_none() {
+                best = Some(state);
+            }
+        }
+
+        if best.is_some() {
+            continue;
         }
 
         // A state after the last playable round can still be a goal,
@@ -301,7 +321,12 @@ fn shortest_path(map: &impl Map, start: Cell, is_goal: impl Fn(Cell) -> bool, pa
         }
     }
 
-    SearchOutcome::NoRoute
+    match best {
+        Some(goal) => {
+            rebuild_route(&predecessors, start_state, goal).map_or(SearchOutcome::NoRoute, SearchOutcome::Found)
+        }
+        None => SearchOutcome::NoRoute,
+    }
 }
 
 /// Rebuilds the route that reaches `goal_state` by following `predecessors`
@@ -746,6 +771,90 @@ mod tests {
             SearchOutcome::BudgetExhausted,
             "a small budget runs out before the search can tell that no route exists"
         );
+    }
+
+    #[test]
+    fn route_with_rock_allowed_avoids_it_when_as_short() {
+        let wind = wind_at(SEED, START_ROUND);
+
+        let side = DIRECTIONS
+            .iter()
+            .find(|direction| direction.relative_angle(wind) == 1)
+            .expect("a direction next to the wind should always exist");
+
+        let start = Cell { q: 0, r: 0 };
+        let rock = start.neighbour(wind);
+        let goal_cell = rock.neighbour(*side);
+
+        let map = test_map(&[(rock, Terrain::Rock)]);
+
+        let SearchOutcome::Found(route) = shortest_path(
+            &map,
+            start,
+            |cell| cell == goal_cell,
+            SearchParams {
+                allow_rock_hit: true,
+                ..PARAMS
+            },
+        ) else {
+            panic!("a route to the goal cell should exist");
+        };
+
+        // The goal is `wind` plus `side`, and two steps reach it in either order,
+        // whatever the seed: `wind` then `side` over the rock, or `side` then
+        // `wind` on clear water. Both courses are open in the first round, where
+        // only the one opposite to `wind` is shut, and in the second, as the wind
+        // turns at most one step per round. The clear route is as short and costs
+        // no hull, so it is the one returned.
+        assert_eq!(route.len(), 2, "the goal is two steps away either way");
+        assert!(
+            !route.contains(&RouteStep::Move(rock)),
+            "a route as short as the one over the rock avoids it"
+        );
+    }
+
+    #[test]
+    fn surrounded_island_is_reached_with_rock_allowed() {
+        let (map, start, target) = surrounded_island_setup();
+
+        let SearchOutcome::Found(route) = shortest_path(
+            &map,
+            start,
+            reach_island(&map, target),
+            SearchParams {
+                allow_rock_hit: true,
+                ..PARAMS
+            },
+        ) else {
+            panic!("a route to island 3 should exist when a rock may be entered");
+        };
+
+        let rocks_entered = route
+            .iter()
+            .filter(|step| matches!(step, RouteStep::Move(cell) if map.terrain(*cell) == Some(Terrain::Rock)))
+            .count();
+
+        // Every cell next to island 3 is a rock, so the route has to enter one,
+        // and it never enters more than one.
+        assert_eq!(rocks_entered, 1, "the route enters exactly one rock");
+    }
+
+    #[test]
+    fn route_without_rocks_is_unchanged_with_rock_allowed() {
+        let (map, start, target) = upwind_setup();
+
+        let without = shortest_path(&map, start, reach_island(&map, target), PARAMS);
+        let with = shortest_path(
+            &map,
+            start,
+            reach_island(&map, target),
+            SearchParams {
+                allow_rock_hit: true,
+                ..PARAMS
+            },
+        );
+
+        assert_eq!(with, without, "allowing a rock changes nothing on a map without rocks");
     }
 
     #[test]
