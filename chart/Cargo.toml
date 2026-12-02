@@ -5,6 +5,7 @@ version.workspace = true
 
 [dependencies]
 common.workspace = true
+thiserror = "2.0.21" # delete after the wg merges the conformance branch
 
 [lints]
 workspace = true
