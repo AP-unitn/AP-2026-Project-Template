@@ -83,34 +83,34 @@ pub(crate) struct NavigationPlan {
     pub(crate) status: RouteStatus,
 }
 
-/// Plans a route form `start` towards `goal`, taking the fewest rounds.
+/// How a route search is run: when it starts and ends, under which wind,
+/// whether it may enter a rock, and how much work it may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SearchParams {
+    /// The round in which the first action is taken.
+    pub(crate) start_round: Round,
+    /// The last round in which an action can be taken.
+    pub(crate) last_round: Round,
+    /// The seed the wind of every round is computed from.
+    pub(crate) weather_seed: Seed,
+    /// Whether the route may enter one rock (see [`shortest_path`]).
+    pub(crate) allow_rock_hit: bool,
+    /// The largest number of states the search may expand.
+    pub(crate) budget: usize,
+}
+
+/// Plans a route from `start` towards `goal`, taking the fewest rounds.
 ///
-/// This is the entry point of the routing: is turns `goal` into the
+/// This is the entry point of the routing: it turns `goal` into the
 /// condition used by [`shortest_path`], and the outcome of the search
-/// into a [`NavigationPlan`]. The other parameters are passed on
-/// unchanged: see [`shortest_path`] for rounds, wind, rocks and `budget`.
+/// into a [`NavigationPlan`]. `params` is passed on unchanged: see
+/// [`SearchParams`] and [`shortest_path`] for rounds, wind, rocks and `budget`.
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "The coordinator does not call the routing yet")
 )]
-pub(crate) fn plan_route(
-    map: &impl Map,
-    start: Cell,
-    goal: NavGoal,
-    start_round: Round,
-    last_round: Round,
-    weather_seed: Seed,
-    budget: usize,
-) -> NavigationPlan {
-    let outcome = shortest_path(
-        map,
-        start,
-        |cell| goal.is_reached(map, cell),
-        start_round,
-        last_round,
-        weather_seed,
-        budget,
-    );
+pub(crate) fn plan_route(map: &impl Map, start: Cell, goal: NavGoal, params: SearchParams) -> NavigationPlan {
+    let outcome = shortest_path(map, start, |cell| goal.is_reached(map, cell), params);
 
     match outcome {
         SearchOutcome::Found(route) => {
@@ -155,9 +155,20 @@ enum SearchOutcome {
     /// The expansion budget ran out before a goal was found. A route may
     /// still exist.
     BudgetExhausted,
-    /// No goal can be reached within the horizon. The search explored every,
+    /// No goal can be reached within the horizon. The search explored every
     /// reachable state, or the start cell is not a water cell.
     NoRoute,
+}
+
+/// A state of the search: where the ship is, when, and whether the route
+/// has already entered a rock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct RouteState {
+    cell: Cell,
+    /// The round in which the next action is taken: a move taken
+    /// in round `r` leads to a state with round `r + 1`.
+    round: Round,
+    hit_rock: bool,
 }
 
 /// Finds a route from `start` to a cell where `is_goal` holds, taking the
@@ -166,9 +177,14 @@ enum SearchOutcome {
 /// The first action is taken in `start_round` and the last one in
 /// `last_round`, so the route has at most `last_round - start_round + 1`
 /// steps. The wind of each round comes from `weather_seed`, and a move
-/// on the course shut by the wind is never taken. Only clear water is
-/// entered, so rocks are avoided, but `start` may itself be a rock.
-/// `is_goal` is only called on water cells.
+/// on the course shut by the wind is never taken. `is_goal` is only called
+/// on water cells.
+///
+/// `allow_rock_hit` lets the route enter one rock. A rock takes half of the
+/// initial hull, rounded up, so a second one would always sink the ship:
+/// a route never enters more than one. Pass `true` only if the ship survives
+/// one hit. Starting on a rock or staying on it costs nothing, so `start`
+/// may itself be a rock.
 ///
 /// `budget` is the largest number of states the search may expand:
 /// it bounds the work, not the result. Among equally short routes the
@@ -177,18 +193,18 @@ enum SearchOutcome {
 /// Returns [`SearchOutcome::Found`] with the route, [`SearchOutcome::BudgetExhausted`]
 /// if the budget runs out first, or [`SearchOutcome::NoRoute`] if no goal can
 /// be reached within `last_round` or `start` is not a water cell.
-fn shortest_path(
-    map: &impl Map,
-    start: Cell,
-    is_goal: impl Fn(Cell) -> bool,
-    start_round: Round,
-    last_round: Round,
-    weather_seed: Seed,
-    budget: usize,
-) -> SearchOutcome {
+fn shortest_path(map: &impl Map, start: Cell, is_goal: impl Fn(Cell) -> bool, params: SearchParams) -> SearchOutcome {
     if !map.is_water(start) {
         return SearchOutcome::NoRoute;
     }
+
+    let SearchParams {
+        start_round,
+        last_round,
+        weather_seed,
+        allow_rock_hit,
+        budget,
+    } = params;
 
     // `wind_at` regenerates a whole block of directions on every call,
     // so the wind of each round is computed once, before the search.
@@ -196,7 +212,11 @@ fn shortest_path(
         .map(|round| wind_at(weather_seed, round))
         .collect();
 
-    let start_state = (start, start_round);
+    let start_state = RouteState {
+        cell: start,
+        round: start_round,
+        hit_rock: false,
+    };
     // `start_state` is its own predecessor. This is used to mark
     // it as visited and to stop the path reconstruction.
     let mut predecessors = HashMap::from([(start_state, start_state)]);
@@ -204,12 +224,12 @@ fn shortest_path(
 
     let mut remaining_budget = budget;
 
-    while let Some((cell, round)) = queue.pop_front() {
+    while let Some(state) = queue.pop_front() {
         // Checked when a state is popped out of the queue, so that a route
         // starting on a goal is empty. `is_goal` is only called on water
-        // cells: the start is checked above, and only clear cells are entered.
-        if is_goal(cell) {
-            return rebuild_route(&predecessors, start_state, (cell, round))
+        // cells: the start is checked above, and only water is entered.
+        if is_goal(state.cell) {
+            return rebuild_route(&predecessors, start_state, state)
                 .map_or(SearchOutcome::NoRoute, SearchOutcome::Found);
         }
 
@@ -218,7 +238,7 @@ fn shortest_path(
         // no action is left. This also bounds the search, since holding
         // would otherwise add a new state every round. Arriving this late
         // is of little use anyway, as mooring takes one more round.
-        if round > last_round {
+        if state.round > last_round {
             continue;
         }
 
@@ -227,11 +247,11 @@ fn shortest_path(
         };
         remaining_budget = left;
 
-        let Some(&wind) = winds.get((round - start_round) as usize) else {
+        let Some(&wind) = winds.get((state.round - start_round) as usize) else {
             continue;
         };
 
-        let Some(next_round) = round.checked_add(1) else {
+        let Some(next_round) = state.round.checked_add(1) else {
             continue;
         };
 
@@ -243,21 +263,40 @@ fn shortest_path(
                 continue;
             }
 
-            let neighbour = cell.neighbour(direction);
+            let neighbour = state.cell.neighbour(direction);
 
-            // Only `Terrain::Clear`, as moving onto a rock
-            // costs half of the hull strength, rounded up.
-            if map.terrain(neighbour) == Some(Terrain::Clear) && !predecessors.contains_key(&(neighbour, next_round)) {
-                predecessors.insert((neighbour, next_round), (cell, round));
-                queue.push_back((neighbour, next_round));
+            // Clear water is free. Entering a rock costs half of the initial
+            // hull, rounded up, so a second rock would always sink the ship:
+            // one at most, and only if allowed. Land and cells outside the
+            // map are never entered.
+            let next_hit_rock = match map.terrain(neighbour) {
+                Some(Terrain::Clear) => state.hit_rock,
+                Some(Terrain::Rock) if allow_rock_hit && !state.hit_rock => true,
+                _ => continue,
+            };
+
+            let next_state = RouteState {
+                cell: neighbour,
+                round: next_round,
+                hit_rock: next_hit_rock,
+            };
+
+            if let Entry::Vacant(entry) = predecessors.entry(next_state) {
+                entry.insert(state);
+                queue.push_back(next_state);
             }
         }
 
-        // Staying in place is allowed and leads to the state `(cell, next_round)`.
-        let wait_state = (cell, next_round);
+        // Staying in place is allowed and leads to the same cell in the next
+        // round, with the same `hit_rock`: staying on a rock costs nothing.
+        let wait_state = RouteState {
+            cell: state.cell,
+            round: next_round,
+            hit_rock: state.hit_rock,
+        };
 
         if let Entry::Vacant(entry) = predecessors.entry(wait_state) {
-            entry.insert((cell, round));
+            entry.insert(state);
             queue.push_back(wait_state);
         }
     }
@@ -276,9 +315,9 @@ fn shortest_path(
 /// happen with the map built by [`shortest_path`], where every state is inserted
 /// together with its predecessor.
 fn rebuild_route(
-    predecessors: &HashMap<(Cell, Round), (Cell, Round)>,
-    start_state: (Cell, Round),
-    goal_state: (Cell, Round),
+    predecessors: &HashMap<RouteState, RouteState>,
+    start_state: RouteState,
+    goal_state: RouteState,
 ) -> Option<Vec<RouteStep>> {
     let mut route = Vec::new();
     let mut current_state = goal_state;
@@ -288,10 +327,10 @@ fn rebuild_route(
         // was inserted together with its predecessor.
         let previous_state = *predecessors.get(&current_state)?;
 
-        let step = if previous_state.0 == current_state.0 {
+        let step = if previous_state.cell == current_state.cell {
             RouteStep::Hold
         } else {
-            RouteStep::Move(current_state.0)
+            RouteStep::Move(current_state.cell)
         };
 
         route.push(step);
@@ -317,6 +356,14 @@ mod tests {
     const LAST_ROUND: Round = 69;
     const SEED: Seed = 1001;
     const BUDGET: usize = usize::MAX;
+    const ALLOW_ROCK_HIT: bool = false;
+    const PARAMS: SearchParams = SearchParams {
+        start_round: START_ROUND,
+        last_round: LAST_ROUND,
+        weather_seed: SEED,
+        allow_rock_hit: ALLOW_ROCK_HIT,
+        budget: BUDGET,
+    };
 
     /// Map of radius [`MAP_RADIUS`]: clear water everywhere except the
     /// cells listed in `special`, which take the given terrain.
@@ -448,15 +495,7 @@ mod tests {
         let target = IslandId(1);
 
         assert_eq!(
-            shortest_path(
-                &map,
-                start,
-                reach_island(&map, target),
-                START_ROUND,
-                LAST_ROUND,
-                SEED,
-                BUDGET
-            ),
+            shortest_path(&map, start, reach_island(&map, target), PARAMS),
             SearchOutcome::Found(vec![])
         );
     }
@@ -470,15 +509,7 @@ mod tests {
         let target = IslandId(1);
 
         assert_eq!(
-            shortest_path(
-                &map,
-                start,
-                reach_island(&map, target),
-                START_ROUND,
-                LAST_ROUND,
-                SEED,
-                BUDGET
-            ),
+            shortest_path(&map, start, reach_island(&map, target), PARAMS),
             SearchOutcome::NoRoute
         );
     }
@@ -491,15 +522,7 @@ mod tests {
         let target = IslandId(1);
 
         assert_eq!(
-            shortest_path(
-                &map,
-                start,
-                reach_island(&map, target),
-                START_ROUND,
-                LAST_ROUND,
-                SEED,
-                BUDGET
-            ),
+            shortest_path(&map, start, reach_island(&map, target), PARAMS),
             SearchOutcome::NoRoute
         );
     }
@@ -510,15 +533,7 @@ mod tests {
         let start = Cell { q: 0, r: 0 };
         let target = IslandId(3);
 
-        let SearchOutcome::Found(route) = shortest_path(
-            &map,
-            start,
-            reach_island(&map, target),
-            START_ROUND,
-            LAST_ROUND,
-            SEED,
-            BUDGET,
-        ) else {
+        let SearchOutcome::Found(route) = shortest_path(&map, start, reach_island(&map, target), PARAMS) else {
             panic!("a route to island 3 should exist");
         };
 
@@ -531,15 +546,7 @@ mod tests {
     fn route_upwind_takes_two_steps() {
         let (map, start, target) = upwind_setup();
 
-        let SearchOutcome::Found(route) = shortest_path(
-            &map,
-            start,
-            reach_island(&map, target),
-            START_ROUND,
-            LAST_ROUND,
-            SEED,
-            BUDGET,
-        ) else {
+        let SearchOutcome::Found(route) = shortest_path(&map, start, reach_island(&map, target), PARAMS) else {
             panic!("a route to island 1 should exist");
         };
 
@@ -565,15 +572,7 @@ mod tests {
 
         let map = test_map(&special);
 
-        let SearchOutcome::Found(route) = shortest_path(
-            &map,
-            start,
-            reach_island(&map, target),
-            START_ROUND,
-            LAST_ROUND,
-            SEED,
-            BUDGET,
-        ) else {
+        let SearchOutcome::Found(route) = shortest_path(&map, start, reach_island(&map, target), PARAMS) else {
             panic!("a route to island 1 should exist");
         };
 
@@ -595,10 +594,10 @@ mod tests {
                 &map,
                 start,
                 reach_island(&map, target),
-                START_ROUND,
-                START_ROUND,
-                SEED,
-                BUDGET
+                SearchParams {
+                    last_round: START_ROUND,
+                    ..PARAMS
+                }
             ),
             SearchOutcome::NoRoute,
             "with a single action, an island two cells upwind cannot be reached"
@@ -613,10 +612,10 @@ mod tests {
             &map,
             start,
             reach_island(&map, target),
-            START_ROUND,
-            START_ROUND + 1,
-            SEED,
-            BUDGET,
+            SearchParams {
+                last_round: START_ROUND + 1,
+                ..PARAMS
+            },
         ) else {
             panic!("a route to island 1 should exist");
         };
@@ -640,15 +639,7 @@ mod tests {
 
         let map = test_map(&special);
 
-        let SearchOutcome::Found(route) = shortest_path(
-            &map,
-            rock.0,
-            reach_island(&map, target),
-            START_ROUND,
-            LAST_ROUND,
-            SEED,
-            BUDGET,
-        ) else {
+        let SearchOutcome::Found(route) = shortest_path(&map, rock.0, reach_island(&map, target), PARAMS) else {
             panic!("a route to island 3 should exist");
         };
 
@@ -664,15 +655,7 @@ mod tests {
     fn island_surrounded_by_rocks_is_unreachable() {
         let (map, start, target) = surrounded_island_setup();
 
-        let route = shortest_path(
-            &map,
-            start,
-            reach_island(&map, target),
-            START_ROUND,
-            LAST_ROUND,
-            SEED,
-            BUDGET,
-        );
+        let route = shortest_path(&map, start, reach_island(&map, target), PARAMS);
 
         // `None` is the expected value for now, because the current implementation
         // of `shortest_path()` doesn't let the ship navigate on rocks.
@@ -692,15 +675,7 @@ mod tests {
         let start = Cell { q: 0, r: 0 };
         let goal_cell = start.neighbour(wind);
 
-        let SearchOutcome::Found(route) = shortest_path(
-            &map,
-            start,
-            |cell| cell == goal_cell,
-            START_ROUND,
-            LAST_ROUND,
-            SEED,
-            BUDGET,
-        ) else {
+        let SearchOutcome::Found(route) = shortest_path(&map, start, |cell| cell == goal_cell, PARAMS) else {
             panic!("a route to the goal cell should exist");
         };
 
@@ -721,10 +696,7 @@ mod tests {
             &map,
             start,
             reach_island(&map, target),
-            START_ROUND,
-            LAST_ROUND,
-            SEED,
-            0,
+            SearchParams { budget: 0, ..PARAMS },
         );
 
         assert_eq!(
@@ -742,10 +714,7 @@ mod tests {
             &map,
             start,
             reach_island(&map, target),
-            START_ROUND,
-            LAST_ROUND,
-            SEED,
-            1,
+            SearchParams { budget: 1, ..PARAMS },
         );
 
         // The island is two cells upwind, so the route takes exactly two steps
@@ -767,10 +736,7 @@ mod tests {
             &map,
             start,
             reach_island(&map, target),
-            START_ROUND,
-            LAST_ROUND,
-            SEED,
-            10,
+            SearchParams { budget: 10, ..PARAMS },
         );
 
         // Telling that no route exists means expanding every reachable state
@@ -932,15 +898,7 @@ mod tests {
     fn plan_route_upwind_reaches_goal_in_two_rounds() {
         let (map, start, target) = upwind_setup();
 
-        let plan = plan_route(
-            &map,
-            start,
-            NavGoal::ReachIsland(target),
-            START_ROUND,
-            LAST_ROUND,
-            SEED,
-            BUDGET,
-        );
+        let plan = plan_route(&map, start, NavGoal::ReachIsland(target), PARAMS);
 
         assert_eq!(plan.status, RouteStatus::ReachedGoal);
 
@@ -957,10 +915,7 @@ mod tests {
             &map,
             start,
             NavGoal::ReachIsland(target),
-            START_ROUND,
-            LAST_ROUND,
-            SEED,
-            1,
+            SearchParams { budget: 1, ..PARAMS },
         );
 
         assert_eq!(plan.status, RouteStatus::BudgetExhausted);
@@ -972,15 +927,7 @@ mod tests {
     fn plan_route_to_surrounded_island_finds_no_route() {
         let (map, start, target) = surrounded_island_setup();
 
-        let plan = plan_route(
-            &map,
-            start,
-            NavGoal::ReachIsland(target),
-            START_ROUND,
-            LAST_ROUND,
-            SEED,
-            BUDGET,
-        );
+        let plan = plan_route(&map, start, NavGoal::ReachIsland(target), PARAMS);
 
         assert_eq!(plan.status, RouteStatus::NoRouteWithinHorizon);
 
