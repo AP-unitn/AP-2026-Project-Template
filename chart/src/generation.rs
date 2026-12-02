@@ -1,5 +1,7 @@
 //! Archipelago generation
 
+use rand::rngs::ChaCha12Rng; //
+use rand::{Rng, SeedableRng};
 use std::collections::BTreeSet;
 
 //dependencies from the Common Code
@@ -9,6 +11,9 @@ use common::shared::{IslandId, Params, Seed};
 
 // delete after the wg merges the conformance branch
 use crate::wg::GenError;
+
+#[cfg(test)]
+mod tests;
 
 /// The world that the generation function produces
 #[derive(Debug, Clone)]
@@ -36,8 +41,26 @@ pub struct IslandSpec {
     pub seed: Seed,
 }
 
-/// Generates the Archipelago 
+/// Generates the Archipelago
+/// # Errors
+/// Returns a `GenError` if the params are refues or the world not valid
+// TODO: make pub(crate) when the Chart::generate calls it
 pub fn generate(seed: Seed, params: &Params) -> Result<World, GenError> {
-    let _ = (seed, params); // To delete once used
+    let (generation_seed, weather_seed) = generate_seeds(seed);
+    let _ = (generation_seed, weather_seed, params);
+
     Err(GenError::Unsolvable) // placeholder
+}
+
+/// Splits the game seed into `(generation_seed, weather_seed)`;
+///
+/// Portable and deterministic: given the same seed it always returns the same pair
+///
+/// Uses `ChaCha12Rng`: cryptographically secure (the public weather seed does not reveal the
+/// generation seed)
+fn generate_seeds(seed: Seed) -> (Seed, Seed) {
+    let mut generator = ChaCha12Rng::seed_from_u64(seed);
+    let generation_seed = generator.next_u64();
+    let weather_seed = generator.next_u64();
+    (generation_seed, weather_seed)
 }
