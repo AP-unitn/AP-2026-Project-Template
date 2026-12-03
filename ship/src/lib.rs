@@ -9,4 +9,3 @@ mod world;
 mod clues;
 
 pub use agent::ShipAgent;
-pub use brain::Goal;

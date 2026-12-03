@@ -5,17 +5,11 @@
 use geometry::{Cell, DefaultMap, Direction};
 use shared::{IslandId, Params, Round, Seed, ShipId};
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Debug, Default)]
 pub(crate) struct WorldModel {
-    round: Round,
+    static_world: Option<StaticWorld>,
+    snapshot: Option<GameSnapshot>,
 }
-
-impl WorldModel {
-    pub(crate) fn update_round(&mut self, round: Round) {
-        self.round = round;
-    }
-}
-
 /// Data received at the beginning of a game and unchanged between rounds.
 #[derive(Debug)]
 pub(crate) struct StaticWorld {
@@ -24,6 +18,24 @@ pub(crate) struct StaticWorld {
     params: Params,
     map: DefaultMap,
     weather_seed: Seed,
+}
+
+impl WorldModel {
+    pub(crate) fn set_static_world(&mut self, world: StaticWorld) {
+        self.static_world = Some(world);
+    }
+
+    pub(crate) fn update_snapshot(&mut self, snapshot: GameSnapshot) {
+        self.snapshot = Some(snapshot);
+    }
+
+    pub(crate) fn static_world(&self) -> Option<&StaticWorld> {
+        self.static_world.as_ref()
+    }
+
+    pub(crate) fn snapshot(&self) -> Option<&GameSnapshot> {
+        self.snapshot.as_ref()
+    }
 }
 
 impl StaticWorld {
@@ -164,7 +176,7 @@ impl OwnState {
 }
 
 /// An opponent visible in the current round.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Clone)]
 pub(crate) struct SeenShip {
     id: ShipId,
     position: Cell,

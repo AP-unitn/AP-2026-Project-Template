@@ -11,3 +11,4 @@ geometry.workspace = true
 wind.workspace = true
 shared.workspace = true
 clue.workspace = true
+log = "0.4.35"

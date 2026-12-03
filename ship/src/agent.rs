@@ -1,4 +1,4 @@
-use crate::brain::{Brain, Goal};
+use crate::brain::{Action, Brain, Goal};
 use crate::diplomacy::Diplomacy;
 use crate::world::WorldModel;
 
@@ -19,7 +19,7 @@ impl ShipAgent {
     /// Runs the preliminary high-level decision cycle.
     ///
     /// This is not yet the Admiralty protocol interface.
-    pub fn plan_round(&mut self, round: u32) -> Goal {
+    pub fn plan_round(&mut self, round: u32) -> Action {
         // 1. Update knowledge
         self.world.update_round(round);
 
@@ -27,6 +27,6 @@ impl ShipAgent {
         let diplomatic_report = Diplomacy::assess(&self.world);
 
         // 3. Select strategic objective
-        self.brain.choose_goal(&self.world, &diplomatic_report)
+        //self.brain.choose_goal(&self.world, &diplomatic_report)
     }
 }
