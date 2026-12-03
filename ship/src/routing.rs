@@ -3,12 +3,16 @@
 //!
 //! [`plan_route`] is the entry point; [`shortest_path`] is the search behind it.
 
+use std::collections::HashMap;
+
 use geometry::{Cell, Map, Terrain};
 use shared::{IslandId, Round, Seed};
 
+use crate::world::{GameSnapshot, StaticWorld};
+
 mod search;
 
-use search::{SearchOutcome, shortest_path};
+use search::{DIRECTIONS, SearchOutcome, shortest_path};
 
 /// Where a route should lead: each goal decides which cells end the route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +47,31 @@ impl NavGoal {
             Self::Approach { target, within } => cell.distance(target) <= within,
 
             Self::Flee { from, at_least } => cell.distance(from) >= at_least,
+        }
+    }
+
+    /// Returns a lower bound on the rounds needed to reach this goal from
+    /// `cell`, used by the search to look at the most promising cells first.
+    ///
+    /// The ship moves at most one cell per round, so every distance changes
+    /// by at most one per round: the bound is never larger than the true
+    /// number of rounds, however the wind blows and whatever land is in the
+    /// way. It is zero on every cell where [`is_reached`](Self::is_reached)
+    /// holds.
+    ///
+    /// `island_cells` are the cells of the target island, and are only read
+    /// for [`NavGoal::ReachIsland`]: the caller picks them by its id. When
+    /// they are empty the bound is zero, which is always safe.
+    fn estimate(self, island_cells: &[Cell], cell: Cell) -> u32 {
+        match self {
+            Self::ReachCell(target) => cell.distance(target),
+            Self::ReachIsland(_) => island_cells
+                .iter()
+                .map(|&island| island.distance(cell))
+                .min()
+                .map_or(0, |min| min.saturating_sub(1)),
+            Self::Approach { target, within } => cell.distance(target).saturating_sub(within),
+            Self::Flee { from, at_least } => at_least.saturating_sub(cell.distance(from)),
         }
     }
 }
@@ -89,24 +118,79 @@ pub(crate) struct SearchParams {
     pub(crate) last_round: Round,
     /// The seed the wind of every round is computed from.
     pub(crate) weather_seed: Seed,
-    /// Whether the route may enter one rock (see [`shortest_path`]).
+    /// Whether the route may enter one rock (see [`shortest_path`]). A shorter
+    /// route through a rock is then preferred to a longer one that avoids it.
     pub(crate) allow_rock_hit: bool,
-    /// The largest number of states the search may expand.
+    /// The largest number of nodes the search may expand.
     pub(crate) budget: usize,
+}
+
+impl SearchParams {
+    /// Builds the parameters of a search that starts in the current round
+    /// of `snapshot` and may last until the round cap of the game.
+    ///
+    /// The weather seed is taken from `world`, and `budget` is copied unchanged.
+    /// A rock may be entered only if the caller allows it with `allow_rock_hit`
+    /// and the ship would survive the hit, that is its current hull is greater
+    /// than the rock damage: otherwise `allow_rock_hit` is set to `false`.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "The coordinator does not call the routing yet")
+    )]
+    pub(crate) fn from_world(
+        world: &StaticWorld,
+        snapshot: &GameSnapshot,
+        allow_rock_hit: bool,
+        budget: usize,
+    ) -> Self {
+        Self {
+            start_round: snapshot.round(),
+            last_round: world.params().round_cap,
+            weather_seed: world.weather_seed(),
+            allow_rock_hit: allow_rock_hit && snapshot.me().hull() > world.params().rock_damage(),
+            budget,
+        }
+    }
 }
 
 /// Plans a route from `start` towards `goal`, taking the fewest rounds.
 ///
 /// This is the entry point of the routing: it turns `goal` into the
-/// condition used by [`shortest_path`], and the outcome of the search
-/// into a [`NavigationPlan`]. `params` is passed on unchanged: see
-/// [`SearchParams`] and [`shortest_path`] for rounds, wind, rocks and `budget`.
+/// condition and the estimate used by [`shortest_path`], and the outcome of
+/// the search into a [`NavigationPlan`]. `occupied` and `params` are passed
+/// on unchanged: see [`SearchParams`] and [`shortest_path`] for rounds, wind,
+/// rocks and `budget`.
+///
+/// `islands` holds the cells of every island, as built once per game by
+/// [`island_footprints`]. Only the cells of the target island of a
+/// [`NavGoal::ReachIsland`] are read, to estimate the distance to it; for
+/// the other goals it is not read. An island missing from it makes the
+/// search slower, never wrong.
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "The coordinator does not call the routing yet")
 )]
-pub(crate) fn plan_route(map: &impl Map, start: Cell, goal: NavGoal, params: SearchParams) -> NavigationPlan {
-    let outcome = shortest_path(map, start, |cell| goal.is_reached(map, cell), params);
+pub(crate) fn plan_route(
+    map: &impl Map,
+    islands: &HashMap<IslandId, Vec<Cell>>,
+    start: Cell,
+    goal: NavGoal,
+    occupied: &[Cell],
+    params: SearchParams,
+) -> NavigationPlan {
+    let island_cells: &[Cell] = match goal {
+        NavGoal::ReachIsland(id) => islands.get(&id).map(Vec::as_slice).unwrap_or_default(),
+        _ => &[],
+    };
+
+    let outcome = shortest_path(
+        map,
+        start,
+        |cell| goal.is_reached(map, cell),
+        |cell| goal.estimate(island_cells, cell),
+        occupied,
+        params,
+    );
 
     match outcome {
         SearchOutcome::Found { route, hit_rock } => {
@@ -136,6 +220,41 @@ pub(crate) fn plan_route(map: &impl Map, start: Cell, goal: NavGoal, params: Sea
     }
 }
 
+/// Returns the cells the ship can move to in the current round of `snapshot`.
+///
+/// A cell is returned when it is a neighbour of the ship, it is water inside
+/// the map, the course to it is not shut by the wind of `snapshot`, and no
+/// visible ship is in it. Rocks are water, so they are returned too: entering
+/// one is legal, only costly, and checking for them is left to the caller.
+///
+/// The cells follow a fixed order of directions, so the result is
+/// deterministic. It is empty when the ship cannot move at all.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "The coordinator does not call the routing yet")
+)]
+pub(crate) fn legal_moves(world: &StaticWorld, snapshot: &GameSnapshot) -> Vec<Cell> {
+    let wind = snapshot.wind();
+
+    let here = snapshot.me().position();
+
+    let mut moves = vec![];
+
+    for direction in DIRECTIONS {
+        let neighbour = here.neighbour(direction);
+
+        let is_neighbour_water = world.map().is_water(neighbour);
+        let is_neighbour_upwind = direction.relative_angle(wind) == 3;
+        let is_neighbour_occupied = snapshot.visible_ships().iter().any(|ship| ship.position() == neighbour);
+
+        if is_neighbour_water && !is_neighbour_upwind && !is_neighbour_occupied {
+            moves.push(neighbour);
+        }
+    }
+
+    moves
+}
+
 /// One action of a route, taking one round.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum RouteStep {
@@ -143,6 +262,35 @@ pub(crate) enum RouteStep {
     Move(Cell),
     /// Stay in the current cell.
     Hold,
+}
+
+// TODO: once the message API is settled, consider computing this once in
+// `StaticWorld` (world.rs), next to the map, and passing its result to
+// `plan_route`. If `StaticWorld` does not end up holding it, keep it here.
+// See SharedCode-UniTn-AP-2026/Common_Code-AP_2026#85.
+
+/// Returns the cells of every island, grouped by island.
+///
+/// It visits every cell of `map`, so it is meant to be called once per
+/// game, when the map arrives, and its result kept.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "The coordinator does not call the routing yet")
+)]
+pub(crate) fn island_footprints(map: &impl Map) -> HashMap<IslandId, Vec<Cell>> {
+    let mut islands: HashMap<IslandId, Vec<Cell>> = HashMap::new();
+
+    // Every map is centered on the origin (see the docs of `Map`),
+    // so this disc covers all its cells.
+    let origin = Cell { q: 0, r: 0 };
+
+    for cell in origin.disc(map.radius()) {
+        if let Some(Terrain::Island(id)) = map.terrain(cell) {
+            islands.entry(id).or_default().push(cell);
+        }
+    }
+
+    islands
 }
 
 #[cfg(test)]

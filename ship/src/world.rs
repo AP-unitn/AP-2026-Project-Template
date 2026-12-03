@@ -2,7 +2,13 @@
 //!
 //! Protocol messages will be converted into these types once their APIs are available.
 
+// TODO: Remove this attribute once the world model is integrated
+// with memory, brain and protocol adapters.
+#![expect(dead_code)]
+
+use clue::Clue;
 use geometry::{Cell, DefaultMap, Direction};
+use islandtrait::island::{HistoryResponse, RepairHullResponse};
 use shared::{IslandId, Params, Round, Seed, ShipId};
 
 #[derive(Debug, Default, Debug, Default)]
@@ -190,6 +196,153 @@ impl SeenShip {
     pub(crate) fn position(&self) -> Cell {
         self.position
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Observation {
+    pub(crate) round: Round,
+    pub(crate) observation_event: ObservationEvent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ObservationEvent {
+    Diplomacy(DiplomacyEvent),
+    Combat(CombatEvent),
+    Navigation(NavigationEvent),
+    Island(IslandEvent),
+    Treasure(TreasureEvent),
+    System(SystemEvent),
+    Communication(CommunicationEvent),
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SystemEvent {
+    ActionRejected,
+    GameOver,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CommunicationEvent {
+    MessageReceived {
+        sender: ShipId,
+        receiver: ShipId,
+        content: String,
+        clues: Vec<Clue>,
+        round: Round,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum IslandEvent {
+    Moored {
+        ship: ShipId,
+        island: IslandId,
+    },
+    Unmoored {
+        ship: ShipId,
+        island: IslandId,
+    },
+    ClueReceived {
+        island: IslandId,
+        clue: Clue,
+    },
+    ClueRefused {
+        island: IslandId,
+    },
+    WaitingForClue {
+        rounds: u32,
+        island: IslandId,
+    },
+    IslandOffersNothingMore {
+        island: IslandId,
+    },
+    RepairService {
+        hp_gained: RepairHullResponse,
+        island: IslandId,
+    },
+    HistoryService {
+        island: IslandId,
+        response: HistoryResponse,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TreasureEvent {
+    Declared {
+        declaring_ship: ShipId,
+        declared_cell: Cell,
+    },
+    TreasureFound {
+        winner: ShipId,
+        treasure_at: Cell,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum NavigationEvent {
+    Moved {
+        ship: ShipId,
+        from: Option<Cell>,
+        to: Option<Cell>,
+    },
+    RockStruck {
+        ship: ShipId,
+        sunk: bool,
+    },
+}
+
+#[expect(clippy::enum_variant_names)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum DiplomacyEvent {
+    AllianceProposed { from: ShipId, to: ShipId },
+    AllianceFormed { first: ShipId, second: ShipId },
+    AllianceBroken { first: ShipId, second: ShipId },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CombatEvent {
+    ShotAtUs {
+        attacker: ShipId,
+    },
+    ShotResult {
+        target: ShipId,
+        outcome: ShotOutcome,
+    },
+    BombardmentObserved {
+        attacker: ShipId,
+        victim: ShipId,
+        outcome: ObservedResult,
+    },
+    Sunk {
+        ship: ShipId,
+        cause: CauseOfSinking,
+    },
+    CluesInheritedThroughKill {
+        from: ShipId,
+        clues: Vec<Clue>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Copy)]
+pub(crate) enum ObservedResult {
+    Killed,
+    Alive,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Copy)]
+pub(crate) enum ShotOutcome {
+    Miss,
+    Hit { enemy_hull_hp: u32 },
+    Kill,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Copy)]
+pub(crate) enum CauseOfSinking {
+    Bombardment { attacker: ShipId },
+    RockStruck,
+    Unknown,
 }
 
 // TODO: Add the adapters when RoundOpen, ShipView and Event are available.
@@ -522,5 +675,47 @@ mod tests {
             snapshot.visible_ship(ShipId(3)).map(SeenShip::position),
             Some(Cell { q: 0, r: 1 })
         );
+    }
+
+    #[test]
+    fn observation_contains_correct_event() {
+        let obs = Observation {
+            round: 10,
+            observation_event: ObservationEvent::System(SystemEvent::ActionRejected),
+        };
+
+        assert_eq!(obs.round, 10);
+
+        assert!(matches!(
+            obs.observation_event,
+            ObservationEvent::System(SystemEvent::ActionRejected)
+        ));
+    }
+
+    #[test]
+    fn observation_clone_preserves_data() {
+        let obs = Observation {
+            round: 15,
+            observation_event: ObservationEvent::System(SystemEvent::GameOver),
+        };
+
+        let cloned = obs.clone();
+
+        assert_eq!(obs, cloned);
+    }
+
+    #[test]
+    fn same_event_at_different_rounds() {
+        let obs1 = Observation {
+            round: 10,
+            observation_event: ObservationEvent::Unknown,
+        };
+
+        let obs2 = Observation {
+            round: 11,
+            observation_event: ObservationEvent::Unknown,
+        };
+
+        assert_ne!(obs1, obs2);
     }
 }
