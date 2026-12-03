@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use crate::world::WorldModel;
 use shared::ShipId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -141,6 +142,18 @@ impl AllianceState {
     fn has_incoming_proposal(&self, sender: ShipId) -> bool {
         self.incoming_proposals.contains(&sender)
     }
+}
+// da modificare in futuro con  la distanza della barca piu vicina appena abbiamo common traits
+fn evaluate_alliance(state: &AllianceState, _reputation: &Reputation) -> AllianceAdvice {
+    if state.has_ally() {
+        return AllianceAdvice::None;
+    }
+
+    if let Some(ship) = state.incoming_proposals.first() {
+        return AllianceAdvice::Accept(*ship);
+    }
+
+    AllianceAdvice::None
 }
 // testing
 #[cfg(test)]
@@ -427,4 +440,45 @@ mod tests {
 
         assert_eq!(alleanza.incoming_proposals.len(), 1);
     }
+    #[test]
+    fn test_evaluate_no_proposals() {
+        let alleanza = AllianceState::new();
+        let reputation = Reputation::new();
+
+        let risultato = evaluate_alliance(&alleanza, &reputation);
+
+        assert_eq!(risultato, AllianceAdvice::None);
+    }
+    #[test]
+    fn test_evaluate_existing_ally() {
+        let mut alleanza = AllianceState::new();
+        let reputation = Reputation::new();
+
+        alleanza.form_alliance(ShipId(2));
+        alleanza.receive_proposal(ShipId(3));
+
+        let risultato = evaluate_alliance(&alleanza, &reputation);
+
+        assert_eq!(risultato, AllianceAdvice::None);
+    }
+    #[test]
+    fn test_evaluate_proposals() {
+        let mut alleanza = AllianceState::new();
+        let reputation = Reputation::new();
+
+        alleanza.receive_proposal(ShipId(5));
+
+        let risultato = evaluate_alliance(&alleanza, &reputation);
+        assert_eq!(risultato, AllianceAdvice::Accept(ShipId(5)));
+        alleanza.receive_proposal(ShipId(2));
+        alleanza.receive_proposal(ShipId(3));
+        let risultato2 = evaluate_alliance(&alleanza, &reputation);
+        assert_eq!(risultato2, AllianceAdvice::Accept(ShipId(2)));
+    }
 }
+//Outbox
+//MessagePolicy
+//Rischio dell'alleato
+
+// legato alle proposte
+/*Non ha senso aggiungere altri test adesso, perché la funzione non implementa ancora la valutazione della distanza, della reputazione e del rischio.*/
