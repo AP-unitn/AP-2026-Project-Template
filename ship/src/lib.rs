@@ -3,6 +3,7 @@
 mod agent;
 mod brain;
 mod diplomacy;
+mod memory;
 pub mod routing;
 mod world;
 

@@ -7,3 +7,5 @@ edition = "2024"
 geometry.workspace = true
 wind.workspace = true
 shared.workspace = true
+clues.workspace = true
+islandtrait.workspace = true
