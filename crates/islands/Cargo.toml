@@ -6,6 +6,6 @@ edition = "2024"
 [dependencies]
 islandtrait = { workspace = true }
 
-# only available to tests
 [dev-dependencies]
 geometry = { workspace = true }
+clues = { workspace = true }

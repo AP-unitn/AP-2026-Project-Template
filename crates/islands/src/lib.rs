@@ -5,4 +5,6 @@
 // behaviours might be a single crate (only 1 lib.rs) with multiple module files (1 per island)
 
 // mockup island for testing purposes
+mod clions_island_01;
 pub mod clions_mockup_island;
+pub use clions_island_01::ClionsIsland01;
