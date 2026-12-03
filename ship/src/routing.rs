@@ -91,9 +91,10 @@ pub(crate) struct SearchParams {
     pub(crate) last_round: Round,
     /// The seed the wind of every round is computed from.
     pub(crate) weather_seed: Seed,
-    /// Whether the route may enter one rock (see [`shortest_path`]).
+    /// Whether the route may enter one rock (see [`shortest_path`]). A shorter
+    /// route through a rock is then preferred to a longer one that avoids it.
     pub(crate) allow_rock_hit: bool,
-    /// The largest number of states the search may expand.
+    /// The largest number of nodes the search may expand.
     pub(crate) budget: usize,
 }
 
