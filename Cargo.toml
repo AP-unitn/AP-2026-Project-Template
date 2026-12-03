@@ -6,7 +6,7 @@ resolver = "3"
 geometry = { package = "ap-2026-common-code-geometry", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "940ae812debc50841638c35f149efcbef7619202" }
 shared = { package = "ap-2026-common-code-shared", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "940ae812debc50841638c35f149efcbef7619202" }
 wind = { package = "ap-2026-common-code-wind", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "940ae812debc50841638c35f149efcbef7619202" }
-clues = { package = "ap-2026-common-code-clues", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "940ae812debc50841638c35f149efcbef7619202" }
+clue = { package = "ap-2026-common-code-clues", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "940ae812debc50841638c35f149efcbef7619202" }
 conformance = { package = "ap-2026-common-code-conformance", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "940ae812debc50841638c35f149efcbef7619202" }
 islandtrait = { package = "ap-2026-common-code-islandtrait", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "940ae812debc50841638c35f149efcbef7619202" }
 logging = { package = "ap-2026-common-code-logging", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "940ae812debc50841638c35f149efcbef7619202" }

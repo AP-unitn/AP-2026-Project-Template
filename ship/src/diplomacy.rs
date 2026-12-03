@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![expect(dead_code)]
 use crate::world::WorldModel;
 use shared::ShipId;
 use std::collections::{BTreeMap, BTreeSet};
