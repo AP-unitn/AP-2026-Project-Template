@@ -1,13 +1,13 @@
 
-#needed for running cargo test on submodules (like the mockup island)
 [workspace]
 members = ["crates/islands"]
 default-members = [".", "crates/islands"]
 
-#remote library from common class code
+
 [workspace.dependencies]
-islandtrait = { package = "ap-2026-common-code-islandtrait", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026", rev = "863b81b" }
-geometry = { package = "ap-2026-common-code-geometry", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026", rev = "863b81b" }
+islandtrait = { package = "ap-2026-common-code-islandtrait", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026", rev = "940ae81" }
+clues = { package = "ap-2026-common-code-clues", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026", rev = "940ae81" }
+geometry = { package = "ap-2026-common-code-geometry", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026", rev = "940ae81" }
 
 [package]
 name = "pAp-clions-project-2026"
@@ -15,11 +15,3 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-
-#islandtrait = { workspace = true }
-#geometry = { workspace = true }
-
-#the libraries not from common code, for now since i moved the tests in the library
-# itself and the island lib is not called from main it isn't needed.
-
-#clions-islands = { path = "crates/islands" }
