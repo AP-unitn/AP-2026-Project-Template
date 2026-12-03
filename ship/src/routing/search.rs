@@ -1,6 +1,6 @@
-//! The search behind [`plan_route`](super::plan_route): a shortest path
-//! search over the cell and whether a rock has been entered, which keeps
-//! only the earliest round in which each of them is reached.
+//! The search behind [`plan_route`](super::plan_route): an A* search over
+//! the cell and whether a rock has been entered, which keeps only the
+//! earliest round in which each of them is reached.
 
 use super::{RouteStep, SearchParams};
 use geometry::{Cell, Direction, Map, Terrain};
@@ -70,6 +70,7 @@ struct RouteNode {
 /// a route never enters more than one. Pass `true` only if the ship survives
 /// one hit. Starting on a rock or staying on it costs nothing, so `start`
 /// may itself be a rock.
+///
 /// With `allow_rock_hit`, the rock only breaks ties: among routes of the
 /// same length one that avoids rocks is preferred, but a shorter route
 /// through a rock is always chosen over a longer one around it. To weigh
@@ -80,7 +81,15 @@ struct RouteNode {
 /// in the first round the wind allows it ([`first_departure`]), and
 /// the rounds spent waiting become [`RouteStep::Hold`] steps in the route.
 /// Moves can thus take more than one round, so the nodes wait in a priority
-/// queue ordered by round of arrival, as in Dijkstra's algorithm.
+/// queue rather than in a plain queue.
+///
+/// `estimate` guides the search towards the goal, as in A*: the node popped
+/// next is the one with the smallest round of arrival plus `estimate` of its
+/// cell, that is the earliest round in which a route through it could reach
+/// a goal. The estimate must never exceed the rounds still needed from a
+/// cell, and must be zero on every goal: otherwise the route found may be
+/// longer than the shortest one. Passing `|_| 0` is always correct, and
+/// turns the search into Dijkstra's algorithm, which looks at more nodes.
 ///
 /// `budget` is the largest number of nodes the search may expand:
 /// it bounds the work, not the result. Among equally short routes the
@@ -93,6 +102,7 @@ pub(super) fn shortest_path(
     map: &impl Map,
     start: Cell,
     is_goal: impl Fn(Cell) -> bool,
+    estimate: impl Fn(Cell) -> u32,
     occupied: &[Cell],
     params: SearchParams,
 ) -> SearchOutcome {
@@ -124,12 +134,18 @@ pub(super) fn shortest_path(
     let mut arrivals: HashMap<RouteNode, Round> = HashMap::from([(start_node, start_round)]);
     // `start_node` is its own predecessor. This stops the path reconstruction.
     let mut predecessors = HashMap::from([(start_node, start_node)]);
-    // `BinaryHeap` pops the largest item, so `Reverse` makes it pop the
-    // earliest arrival first. `counter` grows with every push: among nodes
-    // reached in the same round, the one pushed first leaves first, which
-    // keeps the result deterministic, in the order of `DIRECTIONS`.
-    let mut heap: BinaryHeap<Reverse<(Round, u64, RouteNode)>> =
-        BinaryHeap::from([Reverse((start_round, 0, start_node))]);
+
+    let priority = start_round.saturating_add(estimate(start));
+    // Each item is (priority, round of arrival, counter, node), where the
+    // priority is the arrival plus `estimate`. `BinaryHeap` pops the largest
+    // item, so `Reverse` makes it pop the smallest priority first. Among equal
+    // priorities the earlier arrival leaves first: this is what lets the
+    // goals of a round be looked at before the search stops (see `best`
+    // below). `counter` grows with every push, so among nodes otherwise equal
+    // the one pushed first leaves first, which keeps the result deterministic,
+    // in the order of `DIRECTIONS`.
+    let mut heap: BinaryHeap<Reverse<(u32, Round, u64, RouteNode)>> =
+        BinaryHeap::from([Reverse((priority, start_round, 0, start_node))]);
 
     let mut counter: u64 = 0;
 
@@ -137,7 +153,7 @@ pub(super) fn shortest_path(
 
     let mut best: Option<(RouteNode, Round)> = None;
 
-    while let Some(Reverse((round, _, node))) = heap.pop() {
+    while let Some(Reverse((priority, round, _, node))) = heap.pop() {
         // A node is pushed again whenever an earlier arrival is found, and the
         // older copies are left in the heap. They are skipped here: the node
         // was already handled with its earliest round.
@@ -145,12 +161,16 @@ pub(super) fn shortest_path(
             continue;
         }
 
-        // Nodes leave the heap in order of round, so once a goal is found
-        // the other goals of its round are already queued. A goal that entered
-        // a rock is kept in `best` while they are looked at: one that did not
-        // is better and is returned at once. The search ends with the round.
+        // A goal that entered a rock is kept in `best` while the other goals
+        // of its round are looked at: one that did not is better and is
+        // returned at once. The estimate is zero on a goal, so the priority of
+        // a goal is its round. Nodes leave the heap in order of priority, so
+        // once the priority goes past the round of `best`, no goal of that
+        // round is left, and the search ends. Among equal priorities earlier
+        // arrivals leave first, so the nodes leading to such goals have
+        // already been expanded when `best` is found.
         // Longer routes that avoid rocks are not looked for: see `allow_rock_hit`.
-        if best.is_some_and(|(_, best_round)| round > best_round) {
+        if best.is_some_and(|(_, best_round)| priority > best_round) {
             break;
         }
 
@@ -159,13 +179,7 @@ pub(super) fn shortest_path(
         // cells: the start is checked above, and only water is entered.
         if is_goal(node.cell) {
             if !node.hit_rock {
-                return rebuild_route(&predecessors, start_node, node, &arrivals).map_or(
-                    SearchOutcome::NoRoute,
-                    |route| SearchOutcome::Found {
-                        route,
-                        hit_rock: node.hit_rock,
-                    },
-                );
+                return found(&predecessors, &arrivals, start_node, node);
             }
 
             if best.is_none() {
@@ -238,20 +252,15 @@ pub(super) fn shortest_path(
                 arrivals.insert(next_node, arrival);
                 predecessors.insert(next_node, node);
                 counter += 1;
-                heap.push(Reverse((arrival, counter, next_node)));
+                let next_priority = arrival.saturating_add(estimate(neighbour));
+                heap.push(Reverse((next_priority, arrival, counter, next_node)));
             }
         }
     }
 
     match best {
-        Some((goal, _)) => {
-            rebuild_route(&predecessors, start_node, goal, &arrivals).map_or(SearchOutcome::NoRoute, |route| {
-                SearchOutcome::Found {
-                    route,
-                    hit_rock: goal.hit_rock,
-                }
-            })
-        }
+        Some((goal, _)) => found(&predecessors, &arrivals, start_node, goal),
+
         None => SearchOutcome::NoRoute,
     }
 }
@@ -299,6 +308,26 @@ fn rebuild_route(
 
     route.reverse();
     Some(route)
+}
+
+// Added to keep `shortest_path` within the length allowed by
+// `clippy::too_many_lines`.
+/// Returns the outcome of a search that reached `goal`: the route to it,
+/// rebuilt by [`rebuild_route`], and whether it entered a rock.
+///
+/// Returns [`SearchOutcome::NoRoute`] if the route cannot be rebuilt, which
+/// cannot happen with the maps built by [`shortest_path`]. This keeps the
+/// ship running instead of panicking.
+fn found(
+    predecessors: &HashMap<RouteNode, RouteNode>,
+    arrivals: &HashMap<RouteNode, Round>,
+    start: RouteNode,
+    goal: RouteNode,
+) -> SearchOutcome {
+    rebuild_route(predecessors, start, goal, arrivals).map_or(SearchOutcome::NoRoute, |route| SearchOutcome::Found {
+        route,
+        hit_rock: goal.hit_rock,
+    })
 }
 
 /// Returns the first round from `from` to `last_round`, both included,
