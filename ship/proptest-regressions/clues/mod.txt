@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 364a43ecf690e14f0ea9c8afdbd00e4145cb8806e23450932e7306b184d11c58 # shrinks to treasure_index = 0, radius = 0
+cc 63ffcbe5bfeedf579b746a2f5479cfb330cbdef32d7aee1f1dadb0a4650b8903 # shrinks to q = 0, r = 0, radius = 0
+cc e7b84cb2b2f81930c0d775e5c55ddc0d8cd489a8524cbec6859de06b002b4110 # shrinks to q = 0, r = 0, radius = 0

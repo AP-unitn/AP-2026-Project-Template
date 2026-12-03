@@ -1,452 +1,220 @@
-//! Ship's routing algorithm.
+//! Routing of the Ship: plans the shortest route towards a goal, taking
+//! wind, holds, rocks and the last playable round into account.
+//!
+//! [`plan_route`] is the entry point; [`shortest_path`] is the search behind it.
 
-use geometry::{Cell, Direction, Map, Terrain};
+use geometry::{Cell, Map, Terrain};
 use shared::{IslandId, Round, Seed};
-use std::collections::hash_map::Entry;
-use std::collections::{HashMap, VecDeque};
-use wind::wind_at;
 
-// Fixed order: it decides which of several equally short
-// routes is returned, keeping the result deterministic.
-const DIRECTIONS: [Direction; 6] = [
-    Direction::East,
-    Direction::NorthEast,
-    Direction::NorthWest,
-    Direction::West,
-    Direction::SouthWest,
-    Direction::SouthEast,
-];
+use crate::world::{GameSnapshot, StaticWorld};
 
+mod search;
+
+use search::{DIRECTIONS, SearchOutcome, shortest_path};
+
+/// Where a route should lead: each goal decides which cells end the route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "The coordinator does not call the routing yet")
+)]
+pub(crate) enum NavGoal {
+    /// Reach a water cell next to the island, where the ship can moor.
+    /// Mooring is a separate action and is not part of the route.
+    ReachIsland(IslandId),
+    /// Reach this exact cell.
+    ReachCell(Cell),
+    /// Reach a cell at most `within` cells away from `target`.
+    Approach { target: Cell, within: u32 },
+    /// Reach a cell at least `at_least` cells away from `from`.
+    Flee { from: Cell, at_least: u32 },
+}
+
+impl NavGoal {
+    /// Returns whether a route towards this goal can end in `cell`.
+    /// `map` is only read for [`NavGoal::ReachIsland`].
+    fn is_reached(self, map: &impl Map, cell: Cell) -> bool {
+        match self {
+            Self::ReachIsland(target) => cell
+                .neighbours()
+                .iter()
+                .any(|neighbour| map.terrain(*neighbour) == Some(Terrain::Island(target))),
+
+            Self::ReachCell(target) => cell == target,
+
+            Self::Approach { target, within } => cell.distance(target) <= within,
+
+            Self::Flee { from, at_least } => cell.distance(from) >= at_least,
+        }
+    }
+}
+
+/// How the search for a [`NavigationPlan`] ended.
 #[derive(Debug, PartialEq, Eq)]
-enum RouteStep {
+pub(crate) enum RouteStatus {
+    /// The plan reaches the goal.
+    ReachedGoal,
+    /// The budget ran out before a goal was found. A route may still
+    /// exist, so a search with a larger budget may find it.
+    BudgetExhausted,
+    /// No goal can be reached by the last playable round, or the start
+    /// is not a water cell.
+    NoRouteWithinHorizon,
+}
+
+/// The result of [`plan_route`]: the route, if any, and how the search ended.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "The coordinator does not call the routing yet")
+)]
+pub(crate) struct NavigationPlan {
+    /// One step per round, starting from the start round. Empty when
+    /// no route was found, or when the start already reaches the goal.
+    pub(crate) steps: Vec<RouteStep>,
+    /// The rounds needed to reach the goal, that is the number of steps,
+    /// not counting the round spent mooring. `None` when no route was found.
+    pub(crate) eta: Option<u32>,
+    /// How the search ended.
+    pub(crate) status: RouteStatus,
+    /// Whether the route enters a rock, which costs half of the initial hull.
+    /// Never true unless [`SearchParams::allow_rock_hit`] was set.
+    pub(crate) hits_rock: bool,
+}
+
+/// How a route search is run: when it starts and ends, under which wind,
+/// whether it may enter a rock, and how much work it may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SearchParams {
+    /// The round in which the first action is taken.
+    pub(crate) start_round: Round,
+    /// The last round in which an action can be taken.
+    pub(crate) last_round: Round,
+    /// The seed the wind of every round is computed from.
+    pub(crate) weather_seed: Seed,
+    /// Whether the route may enter one rock (see [`shortest_path`]).
+    pub(crate) allow_rock_hit: bool,
+    /// The largest number of states the search may expand.
+    pub(crate) budget: usize,
+}
+
+impl SearchParams {
+    /// Builds the parameters of a search that starts in the current round
+    /// of `snapshot` and may last until the round cap of the game.
+    ///
+    /// The weather seed is taken from `world`, and `budget` is copied unchanged.
+    /// A rock may be entered only if the caller allows it with `allow_rock_hit`
+    /// and the ship would survive the hit, that is its current hull is greater
+    /// than the rock damage: otherwise `allow_rock_hit` is set to `false`.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "The coordinator does not call the routing yet")
+    )]
+    pub(crate) fn from_world(
+        world: &StaticWorld,
+        snapshot: &GameSnapshot,
+        allow_rock_hit: bool,
+        budget: usize,
+    ) -> Self {
+        Self {
+            start_round: snapshot.round(),
+            last_round: world.params().round_cap,
+            weather_seed: world.weather_seed(),
+            allow_rock_hit: allow_rock_hit && snapshot.me().hull() > world.params().rock_damage(),
+            budget,
+        }
+    }
+}
+
+/// Plans a route from `start` towards `goal`, taking the fewest rounds.
+///
+/// This is the entry point of the routing: it turns `goal` into the
+/// condition used by [`shortest_path`], and the outcome of the search
+/// into a [`NavigationPlan`]. `occupied` and `params` are passed on unchanged: see
+/// [`SearchParams`] and [`shortest_path`] for rounds, wind, rocks and `budget`.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "The coordinator does not call the routing yet")
+)]
+pub(crate) fn plan_route(
+    map: &impl Map,
+    start: Cell,
+    goal: NavGoal,
+    occupied: &[Cell],
+    params: SearchParams,
+) -> NavigationPlan {
+    let outcome = shortest_path(map, start, |cell| goal.is_reached(map, cell), occupied, params);
+
+    match outcome {
+        SearchOutcome::Found { route, hit_rock } => {
+            let eta = u32::try_from(route.len()).ok();
+
+            NavigationPlan {
+                steps: route,
+                eta,
+                status: RouteStatus::ReachedGoal,
+                hits_rock: hit_rock,
+            }
+        }
+
+        SearchOutcome::BudgetExhausted => NavigationPlan {
+            steps: vec![],
+            eta: None,
+            status: RouteStatus::BudgetExhausted,
+            hits_rock: false,
+        },
+
+        SearchOutcome::NoRoute => NavigationPlan {
+            steps: vec![],
+            eta: None,
+            status: RouteStatus::NoRouteWithinHorizon,
+            hits_rock: false,
+        },
+    }
+}
+
+/// Returns the cells the ship can move to in the current round of `snapshot`.
+///
+/// A cell is returned when it is a neighbour of the ship, it is water inside
+/// the map, the course to it is not shut by the wind of `snapshot`, and no
+/// visible ship is in it. Rocks are water, so they are returned too: entering
+/// one is legal, only costly, and checking for them is left to the caller.
+///
+/// The cells follow a fixed order of directions, so the result is
+/// deterministic. It is empty when the ship cannot move at all.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "The coordinator does not call the routing yet")
+)]
+pub(crate) fn legal_moves(world: &StaticWorld, snapshot: &GameSnapshot) -> Vec<Cell> {
+    let wind = snapshot.wind();
+
+    let here = snapshot.me().position();
+
+    let mut moves = vec![];
+
+    for direction in DIRECTIONS {
+        let neighbour = here.neighbour(direction);
+
+        let is_neighbour_water = world.map().is_water(neighbour);
+        let is_neighbour_upwind = direction.relative_angle(wind) == 3;
+        let is_neighbour_occupied = snapshot.visible_ships().iter().any(|ship| ship.position() == neighbour);
+
+        if is_neighbour_water && !is_neighbour_upwind && !is_neighbour_occupied {
+            moves.push(neighbour);
+        }
+    }
+
+    moves
+}
+
+/// One action of a route, taking one round.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RouteStep {
+    /// Move to this cell, a neighbour of the current one.
     Move(Cell),
+    /// Stay in the current cell.
     Hold,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "Routing is not yet called"))]
-fn shortest_path(
-    map: &impl Map,
-    start: Cell,
-    is_goal: impl Fn(Cell) -> bool,
-    start_round: Round,
-    last_round: Round,
-    weather_seed: Seed,
-) -> Option<Vec<RouteStep>> {
-    if !map.is_water(start) {
-        return None;
-    }
-
-    // `wind_at` regenerates a whole block of directions on every call,
-    // so the wind of each round is computed once, before the search.
-    let winds: Vec<Direction> = (start_round..=last_round)
-        .map(|round| wind_at(weather_seed, round))
-        .collect();
-
-    let start_state = (start, start_round);
-    // `start_state` is its own predecessor. This is used to mark
-    // it as visited and to stop the path reconstruction.
-    let mut predecessors = HashMap::from([(start_state, start_state)]);
-    let mut queue = VecDeque::from([start_state]);
-
-    while let Some((cell, round)) = queue.pop_front() {
-        // Checked when a state is popped out of the queue, so that a route
-        // starting on a goal is empty. `is_goal` is only called on water
-        // cells: the start is checked above, and only clear cells are entered.
-        if is_goal(cell) {
-            let mut route = Vec::new();
-            let mut current_state = (cell, round);
-
-            while current_state != start_state {
-                // The `?` should never trigger, as every state
-                // was inserted together with its predecessor.
-                let previous_state = *predecessors.get(&current_state)?;
-
-                let step = if previous_state.0 == current_state.0 {
-                    RouteStep::Hold
-                } else {
-                    RouteStep::Move(current_state.0)
-                };
-
-                route.push(step);
-                current_state = previous_state;
-            }
-
-            route.reverse();
-            return Some(route);
-        }
-
-        // A state after the last playable round can still be a goal,
-        // as it is reached with the last move, but it is not expanded:
-        // no action is left. This also bounds the search, since holding
-        // would otherwise add a new state every round. Arriving this late
-        // is of little use anyway, as mooring takes one more round.
-        if round > last_round {
-            continue;
-        }
-
-        let Some(&wind) = winds.get((round - start_round) as usize) else {
-            continue;
-        };
-
-        let Some(next_round) = round.checked_add(1) else {
-            continue;
-        };
-
-        for direction in DIRECTIONS {
-            // Wind convention: the returned direction is the one the wind
-            // blows towards, and the shut course is the opposite one
-            // (`relative_angle == 3`).
-            if direction.relative_angle(wind) == 3 {
-                continue;
-            }
-
-            let neighbour = cell.neighbour(direction);
-
-            // Only `Terrain::Clear`, as moving onto a rock
-            // costs half of the hull strength, rounded up.
-            if map.terrain(neighbour) == Some(Terrain::Clear) && !predecessors.contains_key(&(neighbour, next_round)) {
-                predecessors.insert((neighbour, next_round), (cell, round));
-                queue.push_back((neighbour, next_round));
-            }
-        }
-
-        // Staying in place is allowed and leads to the state `(cell, next_round)`.
-        let wait_state = (cell, next_round);
-
-        if let Entry::Vacant(entry) = predecessors.entry(wait_state) {
-            entry.insert((cell, round));
-            queue.push_back(wait_state);
-        }
-    }
-
-    None
-}
-
-/// Goal predicate for [`shortest_path`]: returns true for
-/// the cells neighbouring a cell of the island `target`.
-#[cfg_attr(not(test), expect(dead_code, reason = "Routing is not yet called"))]
-fn next_to_island(map: &impl Map, target: IslandId) -> impl Fn(Cell) -> bool {
-    move |cell| {
-        cell.neighbours()
-            .iter()
-            .any(|neighbour| map.terrain(*neighbour) == Some(Terrain::Island(target)))
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use geometry::DefaultMap;
-
-    const MAP_RADIUS: u32 = 16;
-    const ISLANDS: [(Cell, Terrain); 3] = [
-        (Cell { q: -1, r: 1 }, Terrain::Island(IslandId(1))),
-        (Cell { q: 1, r: 2 }, Terrain::Island(IslandId(2))),
-        (Cell { q: -3, r: 4 }, Terrain::Island(IslandId(3))),
-    ];
-    const START_ROUND: Round = 1;
-    const LAST_ROUND: Round = 69;
-    const SEED: Seed = 1001;
-
-    /// Map of radius [`MAP_RADIUS`]: clear water everywhere except the
-    /// cells listed in `special`, which take the given terrain.
-    fn test_map(special: &[(Cell, Terrain)]) -> DefaultMap {
-        let origin = Cell { q: 0, r: 0 };
-
-        DefaultMap::try_new(
-            MAP_RADIUS,
-            origin.disc(MAP_RADIUS).map(|cell| {
-                let terrain = special
-                    .iter()
-                    .find(|(special_cell, _)| *special_cell == cell)
-                    .map_or(Terrain::Clear, |(_, terrain)| *terrain);
-                (cell, terrain)
-            }),
-        )
-        .expect("test map should be valid")
-    }
-
-    /// Map with island 1 two cells upwind of the origin in [`START_ROUND`].
-    /// Returns the map, the start cell (the origin) and the target island.
-    fn upwind_setup() -> (DefaultMap, Cell, IslandId) {
-        let wind = wind_at(SEED, START_ROUND);
-
-        let upwind = DIRECTIONS
-            .iter()
-            .find(|direction| direction.relative_angle(wind) == 3)
-            .expect("a direction against the wind should always exist");
-
-        let start = Cell { q: 0, r: 0 };
-        // Island two cells upwind: the direct course is shut in the first round.
-        let island = start.neighbour(*upwind).neighbour(*upwind);
-        let target = IslandId(1);
-        let special = [(island, Terrain::Island(target))];
-
-        let map = test_map(&special);
-
-        (map, start, target)
-    }
-
-    /// Helper function to assert that a route
-    /// yielded by [`shortest_path`] is valid.
-    #[track_caller]
-    fn assert_valid_route(
-        map: &impl Map,
-        start: Cell,
-        target: IslandId,
-        start_round: Round,
-        last_round: Round,
-        weather_seed: Seed,
-        route: &[RouteStep],
-    ) {
-        let mut curr_cell = start;
-        let mut curr_round = start_round;
-
-        for step in route {
-            let wind = wind_at(weather_seed, curr_round);
-
-            match step {
-                RouteStep::Move(next) => {
-                    // Find the direction `dir` such that `curr_cell.neighbour(dir) == *next`.
-                    // If there is none, `next` is not a neighbour and the function panics.
-                    let direction = DIRECTIONS
-                        .iter()
-                        .find(|&dir| curr_cell.neighbour(*dir) == *next)
-                        .unwrap_or_else(|| panic!("{next:?} is not a neighbour of {curr_cell:?}"));
-
-                    assert_eq!(
-                        map.terrain(*next),
-                        Some(Terrain::Clear),
-                        "cell {next:?} is not clear water"
-                    );
-
-                    assert_ne!(
-                        wind.relative_angle(*direction),
-                        3,
-                        "move against the wind at round {curr_round}"
-                    );
-
-                    curr_cell = *next;
-                }
-
-                RouteStep::Hold => {
-                    // The cell doesn't change.
-                }
-            }
-
-            curr_round += 1;
-        }
-
-        assert!(
-            curr_cell
-                .neighbours()
-                .iter()
-                .any(|cell| map.terrain(*cell) == Some(Terrain::Island(target))),
-            "last cell is not neighbouring the goal"
-        );
-
-        assert!(curr_round <= last_round + 1, "route ends after last_round + 1");
-    }
-
-    #[test]
-    fn starting_adjacent_to_island() {
-        let map = test_map(&ISLANDS);
-        // The start cell (0, 0) is adjacent to `ISLANDS[0].0`,
-        // with coordinates (-1, 1) (its south-west neighbour).
-        let start = Cell { q: 0, r: 0 };
-
-        let target = IslandId(1);
-
-        assert_eq!(
-            shortest_path(&map, start, next_to_island(&map, target), START_ROUND, LAST_ROUND, SEED),
-            Some(vec![])
-        );
-    }
-
-    #[test]
-    fn starting_from_land() {
-        let map = test_map(&ISLANDS);
-        // Start on the island cell itself.
-        let start = ISLANDS[0].0;
-
-        let target = IslandId(1);
-
-        assert_eq!(
-            shortest_path(&map, start, next_to_island(&map, target), START_ROUND, LAST_ROUND, SEED),
-            None
-        );
-    }
-
-    #[test]
-    fn starting_from_out_of_bounds() {
-        let map = test_map(&ISLANDS);
-        let start = Cell { q: 1001, r: 1001 };
-
-        let target = IslandId(1);
-
-        assert_eq!(
-            shortest_path(&map, start, next_to_island(&map, target), START_ROUND, LAST_ROUND, SEED),
-            None
-        );
-    }
-
-    #[test]
-    fn route_to_distant_island_is_valid() {
-        let map = test_map(&ISLANDS);
-        let start = Cell { q: 0, r: 0 };
-        let target = IslandId(3);
-
-        let route = shortest_path(&map, start, next_to_island(&map, target), START_ROUND, LAST_ROUND, SEED)
-            .expect("a route to island 3 should exist");
-
-        // It is only checked whether the route is valid and not the length of it
-        // as with a pseudo-random wind the exact route length is not known beforehand.
-        assert_valid_route(&map, start, target, START_ROUND, LAST_ROUND, SEED, &route);
-    }
-
-    #[test]
-    fn route_upwind_takes_two_steps() {
-        let (map, start, target) = upwind_setup();
-
-        let route = shortest_path(&map, start, next_to_island(&map, target), START_ROUND, LAST_ROUND, SEED)
-            .expect("a route to island 1 should exist");
-
-        assert_valid_route(&map, start, target, START_ROUND, LAST_ROUND, SEED, &route);
-
-        // The only mooring cell one step away is `start + upwind`, and that move is
-        // shut in the first round, so one step is not enough. The wind turns at most
-        // one step per round, so in the second round at least one of these stays
-        // open: hold then move upwind, or the two side moves (`upwind - 1`, `upwind + 1`)
-        // in either order. So it takes exactly two steps.
-        assert_eq!(route.len(), 2);
-    }
-
-    #[test]
-    fn route_with_wind_takes_one_step() {
-        let wind = wind_at(SEED, START_ROUND);
-
-        let start = Cell { q: 0, r: 0 };
-
-        let island = start.neighbour(wind).neighbour(wind);
-        let target = IslandId(1);
-        let special = [(island, Terrain::Island(target))];
-
-        let map = test_map(&special);
-
-        let route = shortest_path(&map, start, next_to_island(&map, target), START_ROUND, LAST_ROUND, SEED)
-            .expect("a route to island 1 should exist");
-
-        assert_valid_route(&map, start, target, START_ROUND, LAST_ROUND, SEED, &route);
-
-        assert_eq!(
-            route,
-            vec![RouteStep::Move(start.neighbour(wind))],
-            "with the wind, a single direct move should reach the island"
-        );
-    }
-
-    #[test]
-    fn route_upwind_with_one_action_is_none() {
-        let (map, start, target) = upwind_setup();
-
-        assert_eq!(
-            shortest_path(
-                &map,
-                start,
-                next_to_island(&map, target),
-                START_ROUND,
-                START_ROUND,
-                SEED
-            ),
-            None,
-            "with a single action, an island two cells upwind cannot be reached"
-        );
-    }
-
-    #[test]
-    fn route_upwind_with_just_enough_actions_takes_two_steps() {
-        let (map, start, target) = upwind_setup();
-
-        let route = shortest_path(
-            &map,
-            start,
-            next_to_island(&map, target),
-            START_ROUND,
-            START_ROUND + 1,
-            SEED,
-        )
-        .expect("a route to island 1 should exist");
-
-        assert_valid_route(&map, start, target, START_ROUND, START_ROUND + 1, SEED, &route);
-
-        assert_eq!(
-            route.len(),
-            2,
-            "there should be just enough rounds to make it to the island"
-        );
-    }
-
-    #[test]
-    fn starting_from_rock_can_leave() {
-        let rock = (Cell { q: 0, r: 0 }, Terrain::Rock);
-        let mut special = ISLANDS.to_vec();
-        special.push(rock);
-
-        let target = IslandId(3);
-
-        let map = test_map(&special);
-
-        let route = shortest_path(
-            &map,
-            rock.0,
-            next_to_island(&map, target),
-            START_ROUND,
-            LAST_ROUND,
-            SEED,
-        )
-        .expect("a route to island 3 should exist");
-
-        assert_valid_route(&map, rock.0, target, START_ROUND, LAST_ROUND, SEED, &route);
-
-        assert!(
-            !route.is_empty(),
-            "the rock is not next to island 3, so the ship has to move off it"
-        );
-    }
-
-    #[test]
-    fn island_surrounded_by_rocks_is_unreachable() {
-        let mut special = ISLANDS.to_vec();
-        special.extend(ISLANDS[2].0.neighbours().map(|neighbour| (neighbour, Terrain::Rock)));
-
-        let map = test_map(&special);
-
-        let target = IslandId(3);
-        let start = Cell { q: 0, r: 0 };
-
-        let route = shortest_path(&map, start, next_to_island(&map, target), START_ROUND, LAST_ROUND, SEED);
-
-        // `None` is the expected value for now, because the current implementation
-        // of `shortest_path()` doesn't let the ship navigate on rocks.
-        assert_eq!(route, None, "island surrounded by rocks should be unreachable");
-    }
-
-    #[test]
-    fn route_to_cell_with_wind_takes_one_step() {
-        let map = test_map(&[]);
-
-        let wind = wind_at(SEED, START_ROUND);
-
-        let start = Cell { q: 0, r: 0 };
-        let goal_cell = start.neighbour(wind);
-
-        let route = shortest_path(&map, start, |cell| cell == goal_cell, START_ROUND, LAST_ROUND, SEED)
-            .expect("a route to the goal cell should exist");
-
-        assert_eq!(
-            route,
-            vec![RouteStep::Move(goal_cell)],
-            "with the wind, a cell next to the start is one move away"
-        );
-    }
-}
+mod tests;

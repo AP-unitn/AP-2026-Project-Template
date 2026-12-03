@@ -3,9 +3,10 @@
 mod agent;
 mod brain;
 mod diplomacy;
-mod memory;
-pub mod routing;
+mod routing;
 mod world;
+
+mod clues;
 
 pub use agent::ShipAgent;
 pub use brain::Goal;

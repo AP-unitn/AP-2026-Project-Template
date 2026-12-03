@@ -1,0 +1,1 @@
+se vedi in ship/src/clues/mod.rs e ship/src/clues/ship_candidate.rs ci sono dei commenti riguardanti prompt all' AI: toglili e metitli seguendo le istruzioni per i prompt nel file AGENTS come unico prompt in .agents
