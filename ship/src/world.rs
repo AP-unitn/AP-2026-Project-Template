@@ -6,7 +6,7 @@
 // with memory, brain and protocol adapters.
 #![expect(dead_code)]
 
-use clues::Clue;
+use clue::Clue;
 use geometry::{Cell, DefaultMap, Direction};
 use islandtrait::island::{HistoryResponse, RepairHullResponse};
 use shared::{IslandId, Params, Round, Seed, ShipId};
