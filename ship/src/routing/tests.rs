@@ -914,11 +914,11 @@ fn partial_route_prefers_clear_cell_to_rock_as_close() {
     );
 
     // The rock and the clear cell are reached in the same round, equally
-    // close to the goal, so they have the same priority: the start and the
-    // first of them are expanded, and the budget runs out when the second
-    // is popped, before any node after them, which arrive one round later.
-    // Both are then compared: the clear cell wins, although the rock is the
-    // smaller cell.
+    // close to the goal, so they have the same estimated arrival: the start
+    // and the first of them are expanded, and the budget runs out when the
+    // second is popped, before any node after them, which arrive one round
+    // later. Both are then compared: the clear cell wins, although the rock
+    // is the smaller cell.
     assert_eq!(
         outcome,
         SearchOutcome::BudgetExhausted {
