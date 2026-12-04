@@ -409,9 +409,8 @@ fn route_upwind_with_budget_one_is_exhausted() {
     // (see `route_upwind_takes_two_steps`). Reaching a state two rounds ahead
     // needs expanding the start and one state of the next round: at least
     // two expansions, whatever the wind.
-    assert_eq!(
-        outcome,
-        SearchOutcome::BudgetExhausted,
+    assert!(
+        matches!(outcome, SearchOutcome::BudgetExhausted { .. }),
         "two steps need at least two expansions"
     );
 }
@@ -431,9 +430,8 @@ fn small_budget_on_unreachable_island_is_exhausted() {
 
     // Telling that no route exists means expanding every reachable state
     // up to `LAST_ROUND`, far more than 10.
-    assert_eq!(
-        outcome,
-        SearchOutcome::BudgetExhausted,
+    assert!(
+        matches!(outcome, SearchOutcome::BudgetExhausted { .. }),
         "a small budget runs out before the search can tell that no route exists"
     );
 }
@@ -714,6 +712,257 @@ fn plan_route_with_small_budget_is_exhausted() {
     assert_eq!(plan.status, RouteStatus::BudgetExhausted);
 
     assert_eq!(plan.eta, None);
+}
+
+/// Follows `route` from `start`, from [`START_ROUND`] under the wind of
+/// [`SEED`], checking that every move goes to a neighbour, onto water, and
+/// not against the wind. Returns the cell where the route ends.
+#[track_caller]
+fn walk_route(map: &impl Map, start: Cell, route: &[RouteStep]) -> Cell {
+    let mut cell = start;
+
+    for (round, step) in (START_ROUND..).zip(route) {
+        if let RouteStep::Move(next) = step {
+            let direction = DIRECTIONS
+                .iter()
+                .find(|&&direction| cell.neighbour(direction) == *next)
+                .unwrap_or_else(|| panic!("{next:?} is not a neighbour of {cell:?}"));
+
+            assert!(map.is_water(*next), "cell {next:?} is not water");
+            assert_ne!(
+                direction.relative_angle(wind_at(SEED, round)),
+                3,
+                "move against the wind at round {round}"
+            );
+
+            cell = *next;
+        }
+    }
+
+    cell
+}
+
+/// Map with a rock and a clear cell next to the origin, and a goal cell
+/// one step closer from either of them than from the origin.
+///
+/// The two cells are the neighbours of the origin towards two directions
+/// next to each other, both open in [`START_ROUND`], and the goal is three
+/// steps of each direction away. The rock is the smaller of the two cells,
+/// so that the order of the cells alone would pick it over the clear one.
+/// Returns the map, the start (the origin), the rock, the clear cell and
+/// the goal cell.
+fn rock_or_clear_setup() -> (DefaultMap, Cell, Cell, Cell, Cell) {
+    let wind = wind_at(SEED, START_ROUND);
+
+    // Of the five pairs of neighbouring directions in `DIRECTIONS`, at most
+    // two contain the one against the wind.
+    let (first, second) = DIRECTIONS
+        .windows(2)
+        .map(|pair| (pair[0], pair[1]))
+        .find(|(first, second)| first.relative_angle(wind) != 3 && second.relative_angle(wind) != 3)
+        .expect("a pair of directions open in the first round should always exist");
+
+    let start = Cell { q: 0, r: 0 };
+    let rock = start.neighbour(first).min(start.neighbour(second));
+    let clear = start.neighbour(first).max(start.neighbour(second));
+
+    let mut goal_cell = start;
+    for _ in 0..3 {
+        goal_cell = goal_cell.neighbour(first).neighbour(second);
+    }
+
+    let map = test_map(&[(rock, Terrain::Rock)]);
+
+    (map, start, rock, clear, goal_cell)
+}
+
+/// Map with a rock on every neighbour of the origin, and a goal cell twelve
+/// cells east of it, so every route leaves the start through a rock.
+/// Returns the map, the start (the origin) and the goal cell.
+fn rocks_around_start_setup() -> (DefaultMap, Cell, Cell) {
+    let start = Cell { q: 0, r: 0 };
+    let goal_cell = Cell { q: 12, r: 0 };
+
+    let rocks: Vec<(Cell, Terrain)> = start.neighbours().map(|cell| (cell, Terrain::Rock)).to_vec();
+    let map = test_map(&rocks);
+
+    (map, start, goal_cell)
+}
+
+#[test]
+fn budget_zero_gives_empty_partial_route() {
+    let map = open_map(MAP_RADIUS);
+    let start = Cell { q: 0, r: 0 };
+    let goal_cell = Cell { q: 5, r: 0 };
+
+    let outcome = shortest_path(
+        &map,
+        start,
+        |cell| cell == goal_cell,
+        |cell| cell.distance(goal_cell),
+        &[],
+        SearchParams { budget: 0, ..PARAMS },
+    );
+
+    // Only the start is popped before the budget runs out, so it is the
+    // closest node, and the partial route to it is empty: the ship holds.
+    assert_eq!(
+        outcome,
+        SearchOutcome::BudgetExhausted {
+            partial: vec![],
+            hit_rock: false
+        }
+    );
+}
+
+#[test]
+fn partial_route_is_valid_and_gets_closer_with_more_budget() {
+    let map = open_map(MAP_RADIUS);
+    let start = Cell { q: 0, r: 0 };
+    let goal_cell = Cell { q: 12, r: 0 };
+
+    let mut last_distance = start.distance(goal_cell);
+
+    for budget in 1..=30 {
+        let SearchOutcome::BudgetExhausted { partial, hit_rock } = shortest_path(
+            &map,
+            start,
+            |cell| cell == goal_cell,
+            |cell| cell.distance(goal_cell),
+            &[],
+            SearchParams { budget, ..PARAMS },
+        ) else {
+            panic!("a budget of {budget} should run out before the goal, 12 cells away");
+        };
+
+        let end = walk_route(&map, start, &partial);
+        let distance = end.distance(goal_cell);
+
+        // The search is deterministic, so with a larger budget it pops the
+        // same nodes and then some more: the closest one can only get closer.
+        assert!(
+            distance <= last_distance,
+            "with budget {budget} the partial route ends {distance} cells away, after {last_distance}"
+        );
+        assert!(!hit_rock, "there are no rocks on the map");
+
+        last_distance = distance;
+    }
+
+    assert!(
+        last_distance < start.distance(goal_cell),
+        "the partial route should end closer to the goal than the start"
+    );
+}
+
+#[test]
+fn partial_route_through_rock_reports_hit_rock() {
+    let (map, start, goal_cell) = rocks_around_start_setup();
+
+    let outcome = shortest_path(
+        &map,
+        start,
+        |cell| cell == goal_cell,
+        |cell| cell.distance(goal_cell),
+        &[],
+        SearchParams {
+            allow_rock_hit: true,
+            budget: 10,
+            ..PARAMS
+        },
+    );
+
+    // Ten expansions cannot reach a goal twelve cells away, but they get
+    // closer than the start. Every node but the start lies past a rock.
+    let SearchOutcome::BudgetExhausted { partial, hit_rock } = outcome else {
+        panic!("a budget of 10 should run out before the goal, 12 cells away");
+    };
+
+    let end = walk_route(&map, start, &partial);
+    assert!(
+        end.distance(goal_cell) < start.distance(goal_cell),
+        "the partial route should end closer to the goal than the start"
+    );
+
+    let first_move = partial.iter().find_map(|step| match step {
+        RouteStep::Move(cell) => Some(*cell),
+        RouteStep::Hold => None,
+    });
+    assert_eq!(
+        first_move.and_then(|cell| map.terrain(cell)),
+        Some(Terrain::Rock),
+        "the partial route leaves the start through a rock"
+    );
+    assert!(hit_rock, "the search reports the rock the partial route enters");
+}
+
+#[test]
+fn partial_route_prefers_clear_cell_to_rock_as_close() {
+    let (map, start, _, clear, goal_cell) = rock_or_clear_setup();
+
+    let outcome = shortest_path(
+        &map,
+        start,
+        |cell| cell == goal_cell,
+        |cell| cell.distance(goal_cell),
+        &[],
+        SearchParams {
+            allow_rock_hit: true,
+            budget: 2,
+            ..PARAMS
+        },
+    );
+
+    // The rock and the clear cell are reached in the same round, equally
+    // close to the goal, so they have the same priority: the start and the
+    // first of them are expanded, and the budget runs out when the second
+    // is popped, before any node after them, which arrive one round later.
+    // Both are then compared: the clear cell wins, although the rock is the
+    // smaller cell.
+    assert_eq!(
+        outcome,
+        SearchOutcome::BudgetExhausted {
+            partial: vec![RouteStep::Move(clear)],
+            hit_rock: false
+        }
+    );
+}
+
+#[test]
+fn plan_route_with_exhausted_budget_keeps_partial_route() {
+    let (map, start, goal_cell) = rocks_around_start_setup();
+
+    let params = SearchParams {
+        allow_rock_hit: true,
+        budget: 10,
+        ..PARAMS
+    };
+
+    let SearchOutcome::BudgetExhausted { partial, .. } = shortest_path(
+        &map,
+        start,
+        |cell| cell == goal_cell,
+        |cell| cell.distance(goal_cell),
+        &[],
+        params,
+    ) else {
+        panic!("a budget of 10 should run out before the goal, 12 cells away");
+    };
+
+    let plan = plan_route(
+        &map,
+        &island_footprints(&map),
+        start,
+        NavGoal::ReachCell(goal_cell),
+        &[],
+        params,
+    );
+
+    // `plan_route` runs the same search, with the same estimate.
+    assert_eq!(plan.status, RouteStatus::BudgetExhausted);
+    assert_eq!(plan.steps, partial, "the plan keeps the partial route");
+    assert_eq!(plan.eta, None, "a partial route does not reach the goal");
+    assert!(plan.hits_rock, "every route leaves the start through a rock");
 }
 
 #[test]
@@ -1280,9 +1529,8 @@ fn route_search_time_on_map_with_radius_400() {
     );
     let elapsed = started.elapsed();
 
-    assert_eq!(
-        outcome,
-        SearchOutcome::BudgetExhausted,
+    assert!(
+        matches!(outcome, SearchOutcome::BudgetExhausted { .. }),
         "with a budget smaller than the full search and distant goal, budget should be exhausted"
     );
 

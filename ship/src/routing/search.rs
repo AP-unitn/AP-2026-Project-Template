@@ -29,7 +29,12 @@ pub(super) enum SearchOutcome {
     Found { route: Vec<RouteStep>, hit_rock: bool },
     /// The expansion budget ran out before a goal was found. A route may
     /// still exist.
-    BudgetExhausted,
+    ///
+    /// `partial` is the shortest route to the expanded node with the smallest
+    /// `estimate`, that is the one that looked closest to a goal, starting from
+    /// `start_round`. It is empty if no node looked closer than the start.
+    /// `hit_rock` tells whether it enters a rock.
+    BudgetExhausted { partial: Vec<RouteStep>, hit_rock: bool },
     /// No goal can be reached within the horizon. The search explored every
     /// reachable node, or the start cell is not a water cell.
     NoRoute,
@@ -95,9 +100,18 @@ struct RouteNode {
 /// it bounds the work, not the result. Among equally short routes the
 /// same one is always returned.
 ///
+/// When the budget runs out, the search returns a partial route instead:
+/// the shortest one to the node with the smallest `estimate` among those
+/// it looked at. Among equal estimates it prefers a node reached without
+/// entering a rock, then the earliest one. This is only a guess: the cell
+/// that looks closest may lie in a bay closed by land, with the true route
+/// going elsewhere. It is meant to be followed for a round or two and
+/// planned again, as every route is.
+///
 /// Returns [`SearchOutcome::Found`] with the route, [`SearchOutcome::BudgetExhausted`]
-/// if the budget runs out first, or [`SearchOutcome::NoRoute`] if no goal can
-/// be reached within `last_round` or `start` is not a water cell.
+/// with the partial route if the budget runs out first, or
+/// [`SearchOutcome::NoRoute`] if no goal can be reached within `last_round`
+/// or `start` is not a water cell.
 pub(super) fn shortest_path(
     map: &impl Map,
     start: Cell,
@@ -152,6 +166,13 @@ pub(super) fn shortest_path(
     let mut remaining_budget = budget;
 
     let mut best: Option<(RouteNode, Round)> = None;
+    // The node that looked closest to a goal so far, for the partial route
+    // returned if the budget runs out. It is compared as (estimate, hit_rock,
+    // arrival, node), so the smallest estimate wins, then a node without a
+    // rock (`false < true`), then the earliest arrival. The node itself only
+    // makes the choice deterministic. It starts from the start node, so a
+    // partial route always exists, and it is empty if nothing beats the start.
+    let mut closest = (estimate(start), false, start_round, start_node);
 
     while let Some(Reverse((priority, round, _, node))) = heap.pop() {
         // A node is pushed again whenever an earlier arrival is found, and the
@@ -160,6 +181,13 @@ pub(super) fn shortest_path(
         if arrivals.get(&node).is_some_and(|&known| round > known) {
             continue;
         }
+
+        // Updated when a node is popped, not when it is pushed: its arrival
+        // is then final, so the partial route to it is the shortest one. The
+        // heap alone would not do, as it is not ordered by estimate, and the
+        // closest node may already have left it (e.g. a cell close to the goal
+        // but behind land).
+        closest = closest.min((estimate(node.cell), node.hit_rock, round, node));
 
         // A goal that entered a rock is kept in `best` while the other goals
         // of its round are looked at: one that did not is better and is
@@ -200,7 +228,14 @@ pub(super) fn shortest_path(
         }
 
         let Some(left) = remaining_budget.checked_sub(1) else {
-            return SearchOutcome::BudgetExhausted;
+            // As in `found`, a route that cannot be rebuilt, which cannot
+            // happen, becomes an empty one: the ship holds.
+            let (_, _, _, node) = closest;
+
+            return SearchOutcome::BudgetExhausted {
+                partial: rebuild_route(&predecessors, start_node, node, &arrivals).unwrap_or_default(),
+                hit_rock: node.hit_rock,
+            };
         };
         remaining_budget = left;
 

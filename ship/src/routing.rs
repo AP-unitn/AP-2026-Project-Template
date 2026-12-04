@@ -82,7 +82,8 @@ pub(crate) enum RouteStatus {
     /// The plan reaches the goal.
     ReachedGoal,
     /// The budget ran out before a goal was found. A route may still
-    /// exist, so a search with a larger budget may find it.
+    /// exist, so a search with a larger budget may find it. The plan holds
+    /// a partial route towards the cell that looked closest to the goal.
     BudgetExhausted,
     /// No goal can be reached by the last playable round, or the start
     /// is not a water cell.
@@ -95,16 +96,21 @@ pub(crate) enum RouteStatus {
     expect(dead_code, reason = "The coordinator does not call the routing yet")
 )]
 pub(crate) struct NavigationPlan {
-    /// One step per round, starting from the start round. Empty when
-    /// no route was found, or when the start already reaches the goal.
+    /// One step per round, starting from the start round. With
+    /// [`RouteStatus::BudgetExhausted`] it is a partial route, which ends in
+    /// the cell that looked closest to the goal (see [`shortest_path`]).
+    /// Empty when no route exists, when the start already reaches the goal,
+    /// or when no cell looked closer than the start.
     pub(crate) steps: Vec<RouteStep>,
     /// The rounds needed to reach the goal, that is the number of steps,
-    /// not counting the round spent mooring. `None` when no route was found.
+    /// not counting the round spent mooring. `None` unless the goal is
+    /// reached, also with a partial route.
     pub(crate) eta: Option<u32>,
     /// How the search ended.
     pub(crate) status: RouteStatus,
-    /// Whether the route enters a rock, which costs half of the initial hull.
-    /// Never true unless [`SearchParams::allow_rock_hit`] was set.
+    /// Whether the route, even a partial one, enters a rock, which costs half
+    /// of the initial hull. Never true unless [`SearchParams::allow_rock_hit`]
+    /// was set.
     pub(crate) hits_rock: bool,
 }
 
@@ -165,7 +171,8 @@ impl SearchParams {
 /// [`island_footprints`]. Only the cells of the target island of a
 /// [`NavGoal::ReachIsland`] are read, to estimate the distance to it; for
 /// the other goals it is not read. An island missing from it makes the
-/// search slower, never wrong.
+/// search slower, never wrong, but its partial route, if the budget runs
+/// out, is then always empty, since no cell looks closer than another.
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "The coordinator does not call the routing yet")
@@ -204,11 +211,11 @@ pub(crate) fn plan_route(
             }
         }
 
-        SearchOutcome::BudgetExhausted => NavigationPlan {
-            steps: vec![],
+        SearchOutcome::BudgetExhausted { partial, hit_rock } => NavigationPlan {
+            steps: partial,
             eta: None,
             status: RouteStatus::BudgetExhausted,
-            hits_rock: false,
+            hits_rock: hit_rock,
         },
 
         SearchOutcome::NoRoute => NavigationPlan {
