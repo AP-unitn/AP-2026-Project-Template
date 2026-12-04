@@ -1019,10 +1019,11 @@ fn from_world_takes_rounds_and_seed_from_world_and_snapshot() {
     // Full hull: a rock hit is survived, so the caller's choice is kept.
     let snapshot = SnapshotBuilder::new()
         .round(15)
+        .deadline_ms(1000)
         .hull(world.params().hull_strength)
         .build();
 
-    let params = SearchParams::from_world(&world, &snapshot, true, 500);
+    let params = SearchParams::from_world(&world, &snapshot, true);
 
     assert_eq!(
         params,
@@ -1031,7 +1032,8 @@ fn from_world_takes_rounds_and_seed_from_world_and_snapshot() {
             last_round: 120,
             weather_seed: 77,
             allow_rock_hit: true,
-            budget: 500,
+            // 1000 ms / 5 / 2 searches * 1000 nodes per ms.
+            budget: 100_000,
         }
     );
 }
@@ -1044,7 +1046,7 @@ fn from_world_keeps_rocks_forbidden_with_full_hull() {
         .hull(world.params().hull_strength)
         .build();
 
-    let params = SearchParams::from_world(&world, &snapshot, false, BUDGET);
+    let params = SearchParams::from_world(&world, &snapshot, false);
 
     assert!(!params.allow_rock_hit);
 }
@@ -1058,7 +1060,7 @@ fn from_world_forbids_rocks_when_hit_would_sink() {
         .hull(world.params().rock_damage())
         .build();
 
-    let params = SearchParams::from_world(&world, &snapshot, true, BUDGET);
+    let params = SearchParams::from_world(&world, &snapshot, true);
 
     assert!(!params.allow_rock_hit, "a hit that leaves no hull must not be planned");
 }
@@ -1071,9 +1073,33 @@ fn from_world_allows_rocks_when_hit_leaves_one_hull_point() {
         .hull(world.params().rock_damage() + 1)
         .build();
 
-    let params = SearchParams::from_world(&world, &snapshot, true, BUDGET);
+    let params = SearchParams::from_world(&world, &snapshot, true);
 
     assert!(params.allow_rock_hit);
+}
+
+#[test]
+fn from_world_budget_saturates_with_huge_deadline() {
+    let world = test_world(test_map(&[]), LAST_ROUND, SEED);
+    let snapshot = SnapshotBuilder::new().round(START_ROUND).deadline_ms(u32::MAX).build();
+
+    let params = SearchParams::from_world(&world, &snapshot, false);
+
+    assert_eq!(
+        params.budget,
+        u32::MAX as usize,
+        "the budget saturates instead of overflowing"
+    );
+}
+
+#[test]
+fn from_world_budget_is_zero_with_tiny_deadline() {
+    let world = test_world(test_map(&[]), LAST_ROUND, SEED);
+    let snapshot = SnapshotBuilder::new().round(START_ROUND).deadline_ms(9).build();
+
+    let params = SearchParams::from_world(&world, &snapshot, false);
+
+    assert_eq!(params.budget, 0, "9 ms / 5 / 2 searches rounds down to 0 ms");
 }
 
 #[test]
@@ -1082,8 +1108,16 @@ fn plan_route_with_params_from_world_reaches_goal() {
     let world = test_world(map, LAST_ROUND, SEED);
     let snapshot = SnapshotBuilder::new().round(START_ROUND).my_position(start).build();
 
-    let params = SearchParams::from_world(&world, &snapshot, ALLOW_ROCK_HIT, BUDGET);
-    assert_eq!(params, PARAMS);
+    let params = SearchParams::from_world(&world, &snapshot, ALLOW_ROCK_HIT);
+    // The default deadline of a snapshot, 500 ms, gives a budget of 50,000
+    // nodes, far more than this route needs.
+    assert_eq!(
+        params,
+        SearchParams {
+            budget: 50_000,
+            ..PARAMS
+        }
+    );
 
     let plan = plan_route(
         world.map(),

@@ -14,6 +14,20 @@ mod search;
 
 use search::{DIRECTIONS, SearchOutcome, shortest_path};
 
+/// The routing may use one part in this many of the round deadline, over
+/// all its searches of the round: the rest is left to the other work of
+/// the ship. A first guess, until the team decides how the deadline is
+/// shared.
+const DEADLINE_SHARE_DIVISOR: u32 = 5;
+/// The most searches the routing runs in one round: one that avoids rocks
+/// and one that may enter a rock, to compare the two routes.
+const MAX_SEARCHES_PER_ROUND: u32 = 2;
+/// The nodes the search expands per millisecond: about half of the 1,900
+/// measured in a release build on a map of radius 400 (see the benchmark
+/// `route_search_time_on_map_with_radius_400`), as a margin for slower
+/// machines.
+const NODES_PER_MS: u32 = 1_000;
+
 /// Where a route should lead: each goal decides which cells end the route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(
@@ -135,7 +149,14 @@ impl SearchParams {
     /// Builds the parameters of a search that starts in the current round
     /// of `snapshot` and may last until the round cap of the game.
     ///
-    /// The weather seed is taken from `world`, and `budget` is copied unchanged.
+    /// The weather seed is taken from `world`. The budget is the number of
+    /// nodes the search can expand in its share of the deadline of the round,
+    /// that is the deadline of `snapshot`, divided by [`DEADLINE_SHARE_DIVISOR`]
+    /// and by [`MAX_SEARCHES_PER_ROUND`], times [`NODES_PER_MS`]: 50,000 with
+    /// a deadline of 500 ms. It saturates instead of overflowing, and it is
+    /// zero with a deadline under 10 ms, in which case a partial route is
+    /// always empty.
+    ///
     /// A rock may be entered only if the caller allows it with `allow_rock_hit`
     /// and the ship would survive the hit, that is its current hull is greater
     /// than the rock damage: otherwise `allow_rock_hit` is set to `false`.
@@ -143,18 +164,14 @@ impl SearchParams {
         not(test),
         expect(dead_code, reason = "The coordinator does not call the routing yet")
     )]
-    pub(crate) fn from_world(
-        world: &StaticWorld,
-        snapshot: &GameSnapshot,
-        allow_rock_hit: bool,
-        budget: usize,
-    ) -> Self {
+    pub(crate) fn from_world(world: &StaticWorld, snapshot: &GameSnapshot, allow_rock_hit: bool) -> Self {
         Self {
             start_round: snapshot.round(),
             last_round: world.params().round_cap,
             weather_seed: world.weather_seed(),
             allow_rock_hit: allow_rock_hit && snapshot.me().hull() > world.params().rock_damage(),
-            budget,
+            budget: (snapshot.deadline_ms() / DEADLINE_SHARE_DIVISOR / MAX_SEARCHES_PER_ROUND)
+                .saturating_mul(NODES_PER_MS) as usize,
         }
     }
 }
