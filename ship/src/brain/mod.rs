@@ -1,91 +1,113 @@
+mod combat;
+mod context;
+mod exploration;
 mod priorities;
+mod state;
+mod survival;
+mod utility;
 
-use crate::brain::State::Flee;
-use crate::brain::priorities::{can_declare, is_in_critical_danger};
-use crate::diplomacy::DiplomaticReport;
-use crate::world::{StaticWorld, WorldModel};
-use geometry::Cell;
-use shared::{IslandId, ShipId};
+pub(crate) use context::DecisionContext;
 
-#[non_exhaustive]
-#[derive(Copy, Clone, PartialEq, Eq, Debug)] // proposed
-pub enum Action {
-    Move { to: Cell },                   // defined in Main 5.4
-    Moor { island: IslandId },           // proposed
-    AskClue,                             // defined in Main 5.3: the Island you are moored at
-    Bombard { target: ShipId },          // defined in Main 5.5
-    ProposeAlliance { to: ShipId },      // defined in Main 5.3, 5.7
-    AcceptAlliance { proposer: ShipId }, // defined in Main 5.3, 5.7
-    BreakAlliance,                       // defined in Main 5.7: at most one ally
-    Declare,                             // defined in Main 5.3: your current cell
-    Hold,                                // defined in Main 5.3
+use crate::agent::Action;
+use crate::brain::combat::CombatModule;
+use crate::brain::exploration::ExplorationModule;
+use crate::brain::survival::SurvivalModule;
+use priorities::{can_declare, is_in_critical_danger};
+use state::State;
+// Keep the temporary Action enum here until
+// the shared protocol provides the official type.
+
+#[derive(Debug, Clone, Copy)]
+struct StateEvaluation {
+    state: State,
+    utility: i32,
 }
 
-// TODO: import Action from the shared protocol.
+pub(crate) trait DecisionModule {
+    fn evaluate(ctx: &DecisionContext<'_>, current: State, candidates: &mut Vec<StateEvaluation>);
 
-/// High-level strategic objective.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum State {
-    #[default]
-    Explore,
-    GatherClue,
-    Chase,
-    Attack,
-    Repair,
-    ReachTreasure,
-    Flee,
+    fn select_action(ctx: &DecisionContext<'_>, state: State) -> Action;
 }
 
 /// Strategic decision-making component.
-#[derive(Debug)]
-pub(crate) struct Brain<'a> {
+#[derive(Debug, Default)]
+pub(crate) struct Brain {
     state: State,
-    static_world: &'a StaticWorld,
-    // TODO: utility weights.
-    // TODO: strategic memory.
+    // TODO: Utility configuration.
+    // TODO: Strategic memory.
 }
 
-impl Brain<'_> {
+impl Brain {
     /// Selects one action for the current round.
-    pub(crate) fn decide(&mut self, world: &WorldModel, report: &DiplomaticReport) -> Action {
-        if let Some(action) = self.update_state(world, report) {
+    pub(crate) fn decide(&mut self, ctx: &DecisionContext<'_>) -> Action {
+        if !ctx.has_time() {
+            return Action::Hold;
+        }
+
+        if let Some(action) = self.update_state(ctx) {
             return action;
         }
-        self.select_action(world, report)
+
+        if !ctx.has_time() {
+            return Action::Hold;
+        }
+
+        self.select_action(ctx)
     }
 
-    /// Evaluates the context and updates the strategic state.
-    fn update_state(&mut self, _world: &WorldModel, _report: &DiplomaticReport) -> Option<Action> {
-        //P0
-        let position = _world.snapshot().unwrap().me().position();
-
-        // TODO: evaluate priorities and utilities.
-
-        //TODO when integrating memory should use clue management to retrive possible treasure.
-        let treasure = None;
-
-        if can_declare(treasure, position) {
+    /// Evaluates priorities and strategic objectives.
+    fn update_state(&mut self, ctx: &DecisionContext<'_>) -> Option<Action> {
+        // P0: Immediate victory.
+        if can_declare(ctx.trusted_treasure, ctx.snapshot.me().position()) {
             return Some(Action::Declare);
         }
 
-        if is_in_critical_danger(self.static_world, _world.snapshot()?) {
-            self.state = Flee;
+        // P1: Imminent sinking risk.
+        if is_in_critical_danger(ctx.world, ctx.snapshot) {
+            self.state = State::Flee;
             return None;
+        }
+
+        // Normal strategic decision.
+        let candidates = self.evaluate_states(ctx);
+
+        if ctx.has_time() {
+            self.state = utility::select_state(self.state, &candidates).unwrap_or_default();
         }
 
         None
     }
 
-    /// Selects an action according to the current state.
-    fn select_action(&self, _world: &WorldModel, _report: &DiplomaticReport) -> Action {
+    /// Collects candidate objectives from each module.
+    fn evaluate_states(&self, ctx: &DecisionContext<'_>) -> Vec<StateEvaluation> {
+        let mut candidates = Vec::new();
+
+        //lascerei survival come primo da valutare.
+        if ctx.has_time() {
+            SurvivalModule::evaluate(ctx, self.state, &mut candidates);
+        }
+
+        if ctx.has_time() {
+            ExplorationModule::evaluate(ctx, self.state, &mut candidates);
+        }
+
+        if ctx.has_time() {
+            CombatModule::evaluate(ctx, self.state, &mut candidates);
+        }
+
+        candidates
+    }
+
+    /// Executes the selected strategic objective.
+    fn select_action(&self, ctx: &DecisionContext<'_>) -> Action {
         match self.state {
-            State::Explore => Action::Hold,
-            State::GatherClue => Action::Hold,
-            State::Chase => Action::Hold,
-            State::Attack => Action::Hold,
-            State::Repair => Action::Hold,
-            State::ReachTreasure => Action::Hold,
-            State::Flee => Action::Hold,
+            State::Explore { .. } | State::GatherClue { .. } | State::ReachTreasure { .. } => {
+                ExplorationModule::select_action(ctx, self.state)
+            }
+
+            State::Chase { .. } | State::Attack { .. } => CombatModule::select_action(ctx, self.state),
+
+            State::Repair { .. } | State::Flee => SurvivalModule::select_action(ctx, self.state),
         }
     }
 }

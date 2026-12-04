@@ -3048,7 +3048,6 @@ dependencies = [
  "ap-2026-common-code-islandtrait",
  "ap-2026-common-code-shared",
  "ap-2026-common-code-wind",
- "log",
  "proptest",
 ]
 
