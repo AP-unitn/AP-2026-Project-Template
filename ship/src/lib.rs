@@ -3,6 +3,7 @@
 mod agent;
 mod brain;
 mod diplomacy;
+mod opponents;
 mod routing;
 mod world;
 
