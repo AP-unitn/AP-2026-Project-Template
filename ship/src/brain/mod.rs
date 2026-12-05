@@ -22,10 +22,17 @@ struct StateEvaluation {
     state: State,
     utility: i32,
 }
-
 pub(crate) trait DecisionModule {
+    /*
+    evaluate: ogni modulo gestisce degli stati; in base al contesto valuta con pesi concordati gli stati
+    piu promettenti.
+    TODO: dovremmo mettere che mantenere lo stato corrente ha peso maggiore altrimenti si rischia di cambiare stato ogni round.
+    */
     fn evaluate(ctx: &DecisionContext<'_>, current: State, candidates: &mut Vec<StateEvaluation>);
 
+    /*
+    in base allo stato scelto il modulo relativo sceglie l'action migliore.
+     */
     fn select_action(ctx: &DecisionContext<'_>, state: State) -> Action;
 }
 
@@ -57,21 +64,21 @@ impl Brain {
 
     /// Evaluates priorities and strategic objectives.
     fn update_state(&mut self, ctx: &DecisionContext<'_>) -> Option<Action> {
-        // P0: Immediate victory.
+        // P0: siamo sul tesoro.
         if can_declare(ctx.trusted_treasure, ctx.snapshot.me().position()) {
             return Some(Action::Declare);
         }
 
-        // P1: Imminent sinking risk.
+        // P1: stiamo per morire.
         if is_in_critical_danger(ctx.world, ctx.snapshot) {
             self.state = State::Flee;
             return None;
         }
 
-        // Normal strategic decision.
         let candidates = self.evaluate_states(ctx);
 
         if ctx.has_time() {
+            //TODO per ora torna lo stato con peso piu alto valutato indipendentemente.
             self.state = utility::select_state(self.state, &candidates).unwrap_or_default();
         }
 
