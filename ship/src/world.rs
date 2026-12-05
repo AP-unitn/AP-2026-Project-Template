@@ -11,17 +11,6 @@ use geometry::{Cell, DefaultMap, Direction};
 use islandtrait::island::{HistoryResponse, RepairHullResponse};
 use shared::{IslandId, Params, Round, Seed, ShipId};
 
-#[derive(Debug, Default)]
-pub(crate) struct WorldModel {
-    round: Round,
-}
-
-impl WorldModel {
-    pub(crate) fn update_round(&mut self, round: Round) {
-        self.round = round;
-    }
-}
-
 /// Data received at the beginning of a game and unchanged between rounds.
 #[derive(Debug)]
 pub(crate) struct StaticWorld {
@@ -491,14 +480,6 @@ mod tests {
         assert!(world.contains_ship(ShipId(1)));
         assert!(world.contains_ship(ShipId(2)));
         assert!(!world.contains_ship(ShipId(99)));
-    }
-
-    #[test]
-    fn world_model_round_update() {
-        let mut world = WorldModel::default();
-        assert_eq!(world.round, 0);
-        world.update_round(10);
-        assert_eq!(world.round, 10);
     }
 
     #[test]

@@ -29,7 +29,12 @@ pub(super) enum SearchOutcome {
     Found { route: Vec<RouteStep>, hit_rock: bool },
     /// The expansion budget ran out before a goal was found. A route may
     /// still exist.
-    BudgetExhausted,
+    ///
+    /// `partial` is the shortest route to the expanded node with the smallest
+    /// `estimate`, that is the one that looked closest to a goal, starting from
+    /// `start_round`. It is empty if no node looked closer than the start.
+    /// `hit_rock` tells whether it enters a rock.
+    BudgetExhausted { partial: Vec<RouteStep>, hit_rock: bool },
     /// No goal can be reached within the horizon. The search explored every
     /// reachable node, or the start cell is not a water cell.
     NoRoute,
@@ -95,9 +100,18 @@ struct RouteNode {
 /// it bounds the work, not the result. Among equally short routes the
 /// same one is always returned.
 ///
+/// When the budget runs out, the search returns a partial route instead:
+/// the shortest one to the node with the smallest `estimate` among those
+/// it looked at. Among equal estimates it prefers a node reached without
+/// entering a rock, then the earliest one. This is only a guess: the cell
+/// that looks closest may lie in a bay closed by land, with the true route
+/// going elsewhere. It is meant to be followed for a round or two and
+/// planned again, as every route is.
+///
 /// Returns [`SearchOutcome::Found`] with the route, [`SearchOutcome::BudgetExhausted`]
-/// if the budget runs out first, or [`SearchOutcome::NoRoute`] if no goal can
-/// be reached within `last_round` or `start` is not a water cell.
+/// with the partial route if the budget runs out first, or
+/// [`SearchOutcome::NoRoute`] if no goal can be reached within `last_round`
+/// or `start` is not a water cell.
 pub(super) fn shortest_path(
     map: &impl Map,
     start: Cell,
@@ -135,25 +149,30 @@ pub(super) fn shortest_path(
     // `start_node` is its own predecessor. This stops the path reconstruction.
     let mut predecessors = HashMap::from([(start_node, start_node)]);
 
-    let priority = start_round.saturating_add(estimate(start));
-    // Each item is (priority, round of arrival, counter, node), where the
-    // priority is the arrival plus `estimate`. `BinaryHeap` pops the largest
-    // item, so `Reverse` makes it pop the smallest priority first. Among equal
-    // priorities the earlier arrival leaves first: this is what lets the
-    // goals of a round be looked at before the search stops (see `best`
-    // below). `counter` grows with every push, so among nodes otherwise equal
-    // the one pushed first leaves first, which keeps the result deterministic,
-    // in the order of `DIRECTIONS`.
+    let estimated_arrival = start_round.saturating_add(estimate(start));
+    // Each item is (estimated arrival, arrival, pushes, node), where the
+    // estimated arrival is the arrival plus `estimate`: the earliest round in
+    // which a route through the node could reach a goal. `Reverse` makes the
+    // heap pop the smallest item first. Among equal estimated arrivals the
+    // earlier arrival leaves first, which `rock_goal` relies on below, then
+    // the node pushed first, which keeps the result deterministic.
     let mut heap: BinaryHeap<Reverse<(u32, Round, u64, RouteNode)>> =
-        BinaryHeap::from([Reverse((priority, start_round, 0, start_node))]);
+        BinaryHeap::from([Reverse((estimated_arrival, start_round, 0, start_node))]);
 
-    let mut counter: u64 = 0;
+    let mut pushes: u64 = 0;
 
     let mut remaining_budget = budget;
 
-    let mut best: Option<(RouteNode, Round)> = None;
+    let mut rock_goal: Option<(RouteNode, Round)> = None;
+    // The node that looked closest to a goal so far, for the partial route
+    // returned if the budget runs out. It is compared as (estimate, hit_rock,
+    // arrival, node), so the smallest estimate wins, then a node without a
+    // rock (`false < true`), then the earliest arrival. The node itself only
+    // makes the choice deterministic. It starts from the start node, so a
+    // partial route always exists, and it is empty if nothing beats the start.
+    let mut closest = (estimate(start), false, start_round, start_node);
 
-    while let Some(Reverse((priority, round, _, node))) = heap.pop() {
+    while let Some(Reverse((estimated_arrival, round, _, node))) = heap.pop() {
         // A node is pushed again whenever an earlier arrival is found, and the
         // older copies are left in the heap. They are skipped here: the node
         // was already handled with its earliest round.
@@ -161,16 +180,20 @@ pub(super) fn shortest_path(
             continue;
         }
 
-        // A goal that entered a rock is kept in `best` while the other goals
-        // of its round are looked at: one that did not is better and is
-        // returned at once. The estimate is zero on a goal, so the priority of
-        // a goal is its round. Nodes leave the heap in order of priority, so
-        // once the priority goes past the round of `best`, no goal of that
-        // round is left, and the search ends. Among equal priorities earlier
-        // arrivals leave first, so the nodes leading to such goals have
-        // already been expanded when `best` is found.
+        // Updated when a node is popped, not when it is pushed: its arrival
+        // is then final, so the partial route to it is the shortest one. The
+        // heap alone would not do, as it is not ordered by estimate, and the
+        // closest node may already have left it (e.g. a cell close to the goal
+        // but behind land).
+        closest = closest.min((estimate(node.cell), node.hit_rock, round, node));
+
+        // A goal reached through a rock is kept in `rock_goal` while the other
+        // goals of its round are looked at: one reached without a rock is
+        // better, and is returned at once. The estimate is zero on a goal, so
+        // its estimated arrival is its round: once the nodes popped go past
+        // it, no such goal is left, and the search ends.
         // Longer routes that avoid rocks are not looked for: see `allow_rock_hit`.
-        if best.is_some_and(|(_, best_round)| priority > best_round) {
+        if rock_goal.is_some_and(|(_, rock_round)| estimated_arrival > rock_round) {
             break;
         }
 
@@ -182,12 +205,12 @@ pub(super) fn shortest_path(
                 return found(&predecessors, &arrivals, start_node, node);
             }
 
-            if best.is_none() {
-                best = Some((node, round));
+            if rock_goal.is_none() {
+                rock_goal = Some((node, round));
             }
         }
 
-        if best.is_some() {
+        if rock_goal.is_some() {
             continue;
         }
 
@@ -200,7 +223,14 @@ pub(super) fn shortest_path(
         }
 
         let Some(left) = remaining_budget.checked_sub(1) else {
-            return SearchOutcome::BudgetExhausted;
+            // As in `found`, a route that cannot be rebuilt, which cannot
+            // happen, becomes an empty one: the ship holds.
+            let (_, _, _, node) = closest;
+
+            return SearchOutcome::BudgetExhausted {
+                partial: rebuild_route(&predecessors, start_node, node, &arrivals).unwrap_or_default(),
+                hit_rock: node.hit_rock,
+            };
         };
         remaining_budget = left;
 
@@ -210,7 +240,7 @@ pub(super) fn shortest_path(
             // Only the first step avoids the cells of the other ships: from
             // the start, an occupied cell may be entered from the next round
             // on, after holding, since the ship may have moved away by then.
-            let from = if round == start_round && occupied.contains(&neighbour) {
+            let not_before = if round == start_round && occupied.contains(&neighbour) {
                 match start_round.checked_add(1) {
                     Some(next) => next,
                     None => continue,
@@ -219,10 +249,10 @@ pub(super) fn shortest_path(
                 round
             };
 
-            // `depart` is the round of the move: the rounds before it, from
-            // `round` on, are spent holding. `None` means that the wind shuts
-            // this direction until the last round.
-            let Some(depart) = first_departure(&winds, start_round, from, last_round, direction) else {
+            // The move is taken in `departure`, and the rounds before it, from
+            // `round` on, are spent holding. `None`: the wind shuts this
+            // direction until the last round.
+            let Some(departure) = first_departure(&winds, start_round, not_before, last_round, direction) else {
                 continue;
             };
 
@@ -241,7 +271,7 @@ pub(super) fn shortest_path(
                 hit_rock: next_hit_rock,
             };
 
-            let Some(arrival) = depart.checked_add(1) else {
+            let Some(arrival) = departure.checked_add(1) else {
                 continue;
             };
 
@@ -251,14 +281,14 @@ pub(super) fn shortest_path(
             if arrivals.get(&next_node).is_none_or(|&known| arrival < known) {
                 arrivals.insert(next_node, arrival);
                 predecessors.insert(next_node, node);
-                counter += 1;
-                let next_priority = arrival.saturating_add(estimate(neighbour));
-                heap.push(Reverse((next_priority, arrival, counter, next_node)));
+                pushes += 1;
+                let next_estimated_arrival = arrival.saturating_add(estimate(neighbour));
+                heap.push(Reverse((next_estimated_arrival, arrival, pushes, next_node)));
             }
         }
     }
 
-    match best {
+    match rock_goal {
         Some((goal, _)) => found(&predecessors, &arrivals, start_node, goal),
 
         None => SearchOutcome::NoRoute,
@@ -330,20 +360,20 @@ fn found(
     })
 }
 
-/// Returns the first round from `from` to `last_round`, both included,
+/// Returns the first round from `not_before` to `last_round`, both included,
 /// in which the wind does not shut `direction`, or `None` if there is none.
 ///
-/// `winds` holds the wind of each round from `start_round` on, and `from`
-/// must not be before `start_round`. The wind blows towards the direction
+/// `winds` holds the wind of each round from `start_round` on, and
+/// `not_before` must not be before `start_round`. The wind blows towards the direction
 /// it names, so the shut course is the opposite one (`relative_angle == 3`).
 fn first_departure(
     winds: &[Direction],
     start_round: Round,
-    from: Round,
+    not_before: Round,
     last_round: Round,
     direction: Direction,
 ) -> Option<Round> {
-    (from..=last_round).find(|&round| {
+    (not_before..=last_round).find(|&round| {
         winds
             .get((round - start_round) as usize)
             .is_some_and(|&wind| wind.relative_angle(direction) != 3)

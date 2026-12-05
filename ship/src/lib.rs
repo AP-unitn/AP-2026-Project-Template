@@ -8,6 +8,7 @@ mod routing;
 mod world;
 
 mod clues;
+mod memory;
 
 pub use agent::ShipAgent;
 pub use brain::Goal;
