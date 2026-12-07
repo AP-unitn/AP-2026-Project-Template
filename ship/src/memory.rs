@@ -24,6 +24,7 @@
 // - Add integration tests with actual protocol messages.
 // - Run final cargo test, cargo fmt and cargo clippy.
 
+use crate::agent::Action;
 use crate::world::{
     CombatEvent, DiplomacyEvent, GameSnapshot, IslandEvent, NavigationEvent, Observation, ObservationEvent,
     ObservedResult, ShotOutcome, SystemEvent, TreasureEvent,
@@ -102,11 +103,10 @@ impl Expectation {
 /// At most one expectation is kept; hull observations are ordered by strictly increasing round.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct ShipMemory {
-    // TODO: Add last_action when Action message becomes available.
-    // last_action: Option<(Round, Action)>,
     target: Option<ShipId>,
     hull_history: Vec<Observed<u32>>,
     pending_expectation: Option<Expectation>,
+    action_history: Vec<Observed<Action>>,
 }
 
 impl ShipMemory {
@@ -341,6 +341,18 @@ impl ShipMemory {
             self.hull_history.len(),
             self.pending_expectation
         )
+    }
+
+    pub(crate) fn record_action(&mut self, round: Round, action: Action) {
+        let obs = Observed::new(action, round);
+
+        self.action_history.push(obs);
+    }
+    pub(crate) fn action_history(&self) -> &[Observed<Action>] {
+        self.action_history.as_slice()
+    }
+    pub(crate) fn last_action(&self) -> Option<&Observed<Action>> {
+        self.action_history.last()
     }
 }
 
@@ -1032,5 +1044,85 @@ mod test_support {
         assert!(dump.contains("history_len=1"));
         assert!(dump.contains("pending=Some"));
         assert!(dump.contains("Bombard"));
+    }
+
+    #[test]
+    fn action_history_initially_empty() {
+        let memory = ShipMemory::new();
+
+        assert!(memory.action_history().is_empty());
+        assert!(memory.last_action().is_none());
+    }
+
+    #[test]
+    fn record_action_stores_action() {
+        let mut memory = ShipMemory::new();
+
+        memory.record_action(1, Action::Hold);
+
+        assert_eq!(memory.action_history().len(), 1);
+        assert_eq!(*memory.action_history()[0].value(), Action::Hold);
+        assert_eq!(memory.action_history()[0].round(), 1);
+    }
+
+    #[test]
+    fn action_history_preserves_order() {
+        let mut memory = ShipMemory::new();
+
+        memory.record_action(1, Action::Hold);
+        memory.record_action(2, Action::Moor { island: IslandId(1) });
+        memory.record_action(3, Action::AskClue);
+        memory.record_action(4, Action::Bombard { target: ShipId(2) });
+
+        let history = memory.action_history();
+
+        assert_eq!(history.len(), 4);
+
+        assert_eq!(
+            history,
+            &[
+                Observed::new(Action::Hold, 1),
+                Observed::new(Action::Moor { island: IslandId(1) }, 2),
+                Observed::new(Action::AskClue, 3),
+                Observed::new(Action::Bombard { target: ShipId(2) }, 4),
+            ]
+        );
+    }
+
+    #[test]
+    fn last_action_returns_latest() {
+        let mut memory = ShipMemory::new();
+
+        memory.record_action(1, Action::Hold);
+        memory.record_action(2, Action::AskClue);
+        memory.record_action(3, Action::Declare);
+
+        assert_eq!(memory.last_action(), Some(&Observed::new(Action::Declare, 3)));
+    }
+
+    #[test]
+    fn action_history_handles_missing_rounds() {
+        let mut memory = ShipMemory::new();
+
+        memory.record_action(1, Action::Hold);
+        memory.record_action(4, Action::Declare);
+
+        assert_eq!(memory.action_history().len(), 2);
+        assert_eq!(memory.action_history()[1].round(), 4);
+    }
+
+    #[test]
+    fn record_action_preserves_other_memory_fields() {
+        let mut memory = ShipMemory::new();
+
+        memory.set_target(ShipId(2));
+
+        let expectation = Expectation::new(1, ExpectationKind::Bombard { ship_id: ShipId(2) });
+
+        memory.record_expectation(expectation);
+        memory.record_action(1, Action::Hold);
+
+        assert_eq!(memory.target(), Some(ShipId(2)));
+        assert_eq!(memory.pending_expectation(), Some(&expectation));
     }
 }
