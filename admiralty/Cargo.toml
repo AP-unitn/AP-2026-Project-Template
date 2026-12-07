@@ -1,0 +1,12 @@
+[package]
+name = "admiralty"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+# The Working Group's common code (shared types, geometry, clues)
+common.workspace = true
+
+# Inherit the lint rules defined in the root Cargo.toml
+[lints]
+workspace = true
