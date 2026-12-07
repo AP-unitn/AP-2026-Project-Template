@@ -1,5 +1,5 @@
 #![expect(dead_code)]
-use crate::world::WorldModel;
+
 use shared::ShipId;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,7 +16,7 @@ pub(crate) struct DiplomaticReport {
 pub(crate) struct Diplomacy;
 
 impl Diplomacy {
-    pub(crate) fn assess(_world: &WorldModel) -> DiplomaticReport {
+    pub(crate) fn assess() -> DiplomaticReport {
         DiplomaticReport::default()
     }
 }

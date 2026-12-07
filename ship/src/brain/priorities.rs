@@ -1,5 +1,7 @@
+#![expect(dead_code)]
+
 use crate::brain::Action;
-use crate::world::{GameSnapshot, StaticWorld, WorldModel};
+use crate::world::{GameSnapshot, StaticWorld};
 use geometry::{Cell, visible};
 use shared::{Round, ShipId};
 
