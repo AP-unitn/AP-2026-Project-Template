@@ -1,13 +1,13 @@
-//! The record of a game and its replay (Protocol §14, WG #101).
+//! The game record and its replay (Protocol §14, WG #101).
 //!
-//! The record is a typed value returned at the end of the game, **never
-//! logged**: it holds the game seed, and the Ships run in the same process
-//! and could read the logs, regenerate the world and find the Treasure.
+//! The record holds the game seed, so it is returned as a value and never logged:
+//! Ships share the process and could read the logs to find the Treasure.
+
 use common::shared::{Params, Round, Seed, ShipId};
 
 use crate::protocol::{Action, Chart, Letter, Report, TurnMode};
 
-/// One action as it was applied (after defaults and refusals: a late Ship is `Hold`).
+///An action as applied (a late Ship is recorded as `Hold`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Applied {
     /// Who.
@@ -16,27 +16,27 @@ pub struct Applied {
     pub action: Action,
 }
 
-/// What happened in one round, in application order.
+/// One round, in application order.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct RoundRecord {
-    /// The round.
+    /// Round.
     pub round: Round,
-    /// The mode it was played in.
+    /// Mode it was played in.
     pub mode: TurnMode,
-    /// Every applied action, in the order applied.
+    /// Applied actions, in order.
     pub applied: Vec<Applied>,
-    /// Every accepted letter, with its real sender.
+    /// Accepted letters with their real sender.
     pub letters: Vec<(ShipId, Letter)>,
 }
 
-/// Seed, parameters and every accepted action: enough to replay the game exactly.
+/// Enough to replay a game exactly.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct GameRecord {
-    /// The game seed. Secret while the game runs.
+    /// Game seed, secret while the game runs.
     pub seed: Seed,
-    /// The parameters.
+    /// Parameters.
     pub params: Params,
-    /// One entry per round played.
+    /// One entry per round.
     pub rounds: Vec<RoundRecord>,
 }
 
@@ -52,15 +52,14 @@ impl GameRecord {
     }
 }
 
-/// The reports of a game, one list per round.
+/// Reports of a game, one list per round.
 pub type Reports<C> = Vec<Vec<Report<<C as Chart>::Event>>>;
 
-/// Replays `record` on a fresh Chart, without threads, and returns the reports
-/// of every round (actions first, then `advance_round`), to compare with the
-/// original game's history kept by the engine.
-///
-/// An action the replayed Chart refuses is skipped, so a divergence shows up
-/// as different reports instead of a panic.
+/*Regenerates the Chart from the seed and reapplies every action in order, then
+`advance_round` unless the game ended. A refused action is skipped instead of
+panicking, so a divergence shows up as different reports.
+Replays `record` on a fresh Chart and returns the reports of every round.*/
+
 ///
 /// # Errors
 /// The Chart's generation error.

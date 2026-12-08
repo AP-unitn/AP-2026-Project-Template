@@ -1,9 +1,8 @@
-//! The messages and the `Chart` interface of the Protocol, as the Admiralty needs them.
+//! Protocol messages and the `Chart` interface used by the Admiralty.
 //!
-//! **Provisional.** At the pinned common-code revision the WG crates
-//! `messages` and `views` are still empty, so these types live here for now.
-//! The types the WG has not settled are left to the Chart as associated types.
-//! When the WG merges `messages`, this module is replaced by re-exports.
+//! Provisional: the WG `messages` and `views` crates are still empty at the pinned
+//! revision. Types the WG has not settled are left to the Chart as associated types.
+
 use std::collections::BTreeSet;
 use std::fmt::Debug;
 
@@ -11,20 +10,23 @@ use common::clues::Clue;
 use common::geometry::{Cell, Map};
 use common::shared::{IslandId, Params, Round, Seed, ShipId, TurnToken};
 
-/// Letters a submission may carry (Protocol §11.1).
+// Mail limits per submission (Protocol §11.1).
+/// Letters per submission.
 pub const MAX_LETTERS: usize = 3;
-/// Clues a letter may carry.
+/// Clues per letter.
 pub const MAX_CLUES: usize = 4;
-/// Characters (not bytes) a letter's text may carry.
+/// Characters (not bytes) per letter.
 pub const MAX_CHARS: usize = 256;
 
-/// One action per Ship per round (Protocol §7.1).
+// One action per Ship per round (Protocol §7.1). `Hold` is also what a late,
+// rejected or silent Ship plays.
+/// A Ship's action for one round.
 #[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Action {
     /// Sail to a neighbouring cell.
     Move {
-        /// The neighbouring cell.
+        /// Destination.
         to: Cell,
     },
     /// Moor at an adjacent Island.
@@ -32,7 +34,7 @@ pub enum Action {
         /// The Island.
         island: IslandId,
     },
-    /// Ask the Island the Ship is moored at for its clue.
+    /// Ask the moored Island for its clue.
     AskClue,
     /// Fire at a Ship.
     Bombard {
@@ -51,112 +53,117 @@ pub enum Action {
     },
     /// Leave the current alliance.
     BreakAlliance,
-    /// Declare that the Treasure is in the Ship's own cell.
+    /// Declare the Treasure in the Ship's own cell.
     Declare,
-    /// Do nothing. Also what a late, rejected or silent Ship plays.
+    /// Do nothing.
     Hold,
 }
 
-/// What a Ship sends to another, through the Admiralty.
+// A Ship writes a `Letter`; the recipient gets a `Delivered`. `from` is stamped by
+// the Admiralty from the channel it arrived on, so it cannot be forged. Clues may be false.
+/// A letter as sent by a Ship.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Letter {
     /// Recipient.
     pub to: ShipId,
-    /// Need not be clues the sender holds.
+    /// Clues, not necessarily true.
     pub clues: Vec<Clue>,
-    /// Free text, read only by the recipient.
+    /// Free text.
     pub text: String,
 }
 
-/// What a Ship receives. `from` is stamped by the Admiralty, never by the sender.
+/// A letter as received by a Ship.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Delivered {
-    /// Round the letter was sent in.
+    /// Round it was sent in.
     pub round: Round,
-    /// The clues, as sent.
+    /// Clues, as sent.
     pub clues: Vec<Clue>,
-    /// The text, as sent.
+    /// Text, as sent.
     pub text: String,
-    /// The endpoint it arrived on.
+    /// Real sender.
     pub from: ShipId,
 }
 
-/// Scheduling mode. Never told to a Ship.
+/// Scheduling mode, never told to a Ship.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum TurnMode {
-    /// The round is opened for one Ship at a time, in the conflict order.
+    /// One Ship at a time, in conflict order.
     Sequential,
-    /// The round is opened for every Ship at once.
+    /// Every Ship at once.
     Simultaneous,
 }
 
-/// Why a game is over for a Ship.
+/// Why the game is over for a Ship.
 #[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum EndReason {
-    /// This Ship sank.
+    /// The Ship sank.
     Sunk,
-    /// Somebody declared the Treasure correctly.
+    /// The Treasure was declared correctly.
     Declared,
-    /// The round limit was reached.
+    /// The round cap was reached.
     RoundCap,
 }
 
-/// The first message a Ship receives.
+/// First message to a Ship. `M` is the Chart's map type.
 #[derive(Clone, Debug)]
 pub struct Welcome<M> {
     /// The receiving Ship.
     pub ship: ShipId,
-    /// Everybody playing.
+    /// Every Ship playing.
     pub roster: Vec<ShipId>,
-    /// Every numeric rule of this game.
+    /// Game parameters.
     pub params: Params,
-    /// The terrain of every cell.
+    /// Terrain of every cell.
     pub map: M,
-    /// Seeds the wind. Not the game seed.
+    /// Wind seed (not the game seed).
     pub weather_seed: Seed,
 }
 
+// Messages on the four channels. The generic parameters are the Chart's types
+// (map, ship view, event, outcome, rejection); see the `ToShip` alias below.
+// They derive only `Debug` because `TurnToken` is neither `Clone` nor printable.
 /// Admiralty → Ship.
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum AdmiraltyToShip<M, V, E, O, R> {
     /// Before round one.
     Welcome(Welcome<M>),
-    /// The round is open; answer before the deadline.
+    /// The round is open until the deadline.
     RoundOpen {
-        /// The round.
+        /// Round.
         round: Round,
         /// Milliseconds from receipt.
         deadline_ms: u32,
-        /// What the Ship can see.
+        /// What the Ship sees.
         view: V,
-        /// To be returned in `Submit`.
+        /// To return in `Submit`.
         token: TurnToken,
     },
-    /// After the round is resolved.
+    /// The round was resolved.
     RoundResult {
-        /// The round.
+        /// Round.
         round: Round,
-        /// What the Ship can see now.
+        /// What the Ship sees now.
         view: V,
-        /// The events the Chart addressed to this Ship.
+        /// Events addressed to this Ship.
         events: Vec<E>,
         /// Letters for this Ship.
         inbox: Vec<Delivered>,
     },
-    /// The last message a Ship ever receives.
+    /// Last message a Ship receives.
     GameOver {
-        /// The round.
+        /// Round.
         round: Round,
         /// Why.
         reason: EndReason,
-        /// The result, if there is one to tell.
+        /// Result, if any.
         outcome: Option<O>,
     },
-    /// The submission was refused; the Ship played `Hold`.
+    /// Submission refused; the Ship played `Hold`.
     Rejected {
-        /// The round.
+        /// Round.
         round: Round,
         /// Why.
         reason: R,
@@ -167,11 +174,11 @@ pub enum AdmiraltyToShip<M, V, E, O, R> {
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum ShipToAdmiralty {
-    /// Exactly one action, plus anything to say.
+    /// One action plus letters.
     Submit {
-        /// The round being answered.
+        /// Round answered.
         round: Round,
-        /// The token of that round.
+        /// Token of that round.
         token: TurnToken,
         /// The action.
         action: Action,
@@ -180,7 +187,7 @@ pub enum ShipToAdmiralty {
     },
 }
 
-/// Cartographer → Admiralty. Privileged: no Ship can send these.
+/// Cartographer → Admiralty. Privileged: no Ship has this channel.
 #[non_exhaustive]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CartographerToAdmiralty {
@@ -188,19 +195,19 @@ pub enum CartographerToAdmiralty {
     Pause,
     /// Continue.
     Resume,
-    /// Play exactly one round, then pause.
+    /// Play one round, then pause.
     Step,
-    /// Change the mode from the next round.
+    /// Change mode from the next round.
     SetMode {
-        /// The new mode.
+        /// New mode.
         mode: TurnMode,
     },
-    /// Change the deadline from the next round.
+    /// Change deadline from the next round.
     SetDeadline {
         /// Milliseconds.
         deadline_ms: u32,
     },
-    /// Treat this Ship as having played `Hold`, now.
+    /// Make this Ship play `Hold` now.
     ExpireTurn {
         /// The Ship.
         ship: ShipId,
@@ -209,57 +216,65 @@ pub enum CartographerToAdmiralty {
     Dump,
 }
 
-/// Admiralty → Cartographer: the complete state.
+/// Admiralty → Cartographer.
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum AdmiraltyToCartographer<S, E> {
-    /// Sent every round, and on `Dump`.
+    /// Full state, every round and on `Dump`.
     State {
-        /// The round.
+        /// Round.
         round: Round,
         /// Everything.
         state: S,
         /// Every event of the round.
         events: Vec<E>,
-        /// Which schedule is running.
+        /// Current mode.
         mode: TurnMode,
     },
 }
 
-/// An event and the Ships allowed to know it (Protocol §8).
+// The Chart decides who may know each event (Protocol §8). `BTreeSet` keeps the
+// recipients ordered, so delivery is deterministic.
+/// An event and its recipients.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Report<E> {
-    /// Recipients, decided by the Chart.
+    /// Recipients.
     pub to: BTreeSet<ShipId>,
     /// What happened.
     pub event: E,
 }
 
-/// The three rejections the Admiralty itself must be able to express.
+// `Rejection` belongs to the Chart, but the Admiralty must refuse on its own
+// for things the Chart never sees.
+/// Rejections the Admiralty itself must be able to build.
 pub trait AdmiraltyRejections {
     /// The submission names a round that is not open.
     fn wrong_round(open: Round) -> Self;
-    /// The token is not the one issued for this round.
+    /// The token is not this round's.
     fn stale_token() -> Self;
     /// Too many letters, clues or characters.
     fn too_much_mail() -> Self;
 }
 
-/// The Chart's interface (Protocol §8), with the undecided types left open.
+// The Chart's interface (Protocol §8). Associated types are the ones the WG has not
+// fixed. `apply` takes only a `ValidatedAction`, which only `validate` can build,
+// so an unvalidated action can never be applied. `Send + 'static` because these
+// values cross threads (transport, part 4).
+/// The game world, as seen by the Admiralty.
 pub trait Chart: Sized {
-    /// Only `validate` can make one.
+    /// Proof that an action was validated.
     type ValidatedAction: Debug;
-    /// What a Ship is told happened.
+    /// Something that happened.
     type Event: Clone + Debug + Send + 'static;
-    /// What a Ship can see.
+    /// What a Ship sees.
     type ShipView: Clone + Debug + Send + 'static;
     /// What a spectator sees.
     type SpectatorView: Debug + Send + 'static;
-    /// The result of a game.
+    /// Result of a game.
     type Outcome: Clone + Debug + Send + 'static;
     /// Why an action is refused.
     type Rejection: AdmiraltyRejections + Clone + Debug + Send + 'static;
-    /// Why `generate` failed.
+    /// Why generation failed.
     type GenError: Debug;
     /// The concrete map, copied into every `Welcome`.
     type Map: Map + Clone + Debug + Send + 'static;
@@ -267,34 +282,34 @@ pub trait Chart: Sized {
     /// Builds the world.
     ///
     /// # Errors
-    /// Parameters refused, or generation ran out of attempts.
+    /// Parameters refused, or generation failed.
     fn generate(seed: Seed, params: &Params) -> Result<Self, Self::GenError>;
-    /// Decides whether an action is legal. Never mutates.
+    /// Checks an action without changing anything.
     ///
     /// # Errors
     /// The action is illegal now.
     fn validate(&self, ship: ShipId, action: &Action) -> Result<Self::ValidatedAction, Self::Rejection>;
-    /// Applies an already validated action. Cannot fail.
+    /// Applies a validated action.
     fn apply(&mut self, action: Self::ValidatedAction) -> Vec<Report<Self::Event>>;
-    /// End of round: round + 1, Islands' turn, end check.
+    /// Ends the round.
     fn advance_round(&mut self) -> Vec<Report<Self::Event>>;
-    /// What `ship` may see, `None` once it has sunk.
+    /// What `ship` sees, `None` once sunk.
     fn view_for(&self, ship: ShipId) -> Option<Self::ShipView>;
     /// Everything.
     fn spectator_view(&self) -> Self::SpectatorView;
     /// `Some` once the game is over.
     fn outcome(&self) -> Option<Self::Outcome>;
-    /// The parameters.
+    /// Parameters.
     fn params(&self) -> Params;
-    /// The map.
+    /// Map.
     fn map(&self) -> &Self::Map;
-    /// The seed of the wind.
+    /// Wind seed.
     fn weather_seed(&self) -> Seed;
-    /// The current round.
+    /// Current round.
     fn round(&self) -> Round;
 }
 
-/// Message types for a given Chart.
+/// Admiralty → Ship messages for Chart `C`.
 pub type ToShip<C> = AdmiraltyToShip<
     <C as Chart>::Map,
     <C as Chart>::ShipView,
@@ -303,10 +318,11 @@ pub type ToShip<C> = AdmiraltyToShip<
     <C as Chart>::Rejection,
 >;
 
-/// Cartographer message type for a given Chart.
+/// Admiralty → Cartographer messages for Chart `C`.
 pub type ToCartographer<C> = AdmiraltyToCartographer<<C as Chart>::SpectatorView, <C as Chart>::Event>;
 
-/// Whether an outbox respects the limits, counting characters, not bytes.
+// `chars().nth(MAX_CHARS)` counts characters, not bytes, and stops at the first extra one.
+/// Whether an outbox respects the mail limits.
 #[must_use]
 pub fn mail_within_limits(outbox: &[Letter]) -> bool {
     outbox.len() <= MAX_LETTERS
