@@ -1,0 +1,1 @@
+Yes, it shoud be recorded in a folder, because it has to do with issue #4 on github as you guessed. I am trying to implement Dajikstra algorithm, and that s why I was wondering. Could you also list me the functions of Binary Heap in rust, ad what they do?
