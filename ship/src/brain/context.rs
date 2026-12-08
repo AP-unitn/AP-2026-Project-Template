@@ -8,18 +8,27 @@ use crate::world::{GameSnapshot, Observation, StaticWorld};
 
 /// Information available during the decision cycle.
 pub(crate) struct DecisionContext<'a> {
+    /// What the Ship learned at the start of the game.
     pub(crate) world: &'a StaticWorld,
+    /// What the Ship sees in this round.
     pub(crate) snapshot: &'a GameSnapshot,
+    /// The diplomatic assessment of this round.
     pub(crate) report: &'a DiplomaticReport,
 
+    /// What happened in the previous round.
     pub(crate) observations: &'a [Observation],
 
+    /// What the Ship remembers from past rounds, already updated with
+    /// the observations of this round.
     pub(crate) memory: &'a ShipMemory,
 
-    // Temporary, until ShipMemory is integrated.
+    /// The Treasure's cell, if the Clues we hold make it certain.
+    ///
+    /// Comes from the Clue tracker (`DeclareDecision::Certain`); `None` when
+    /// the Clues still leave more than one cell.
     pub(crate) trusted_treasure: Option<Cell>,
 
-    // Safe computational cutoff for this round.
+    /// When the Brain must stop working, to submit in time.
     pub(crate) deadline: Instant,
 }
 
