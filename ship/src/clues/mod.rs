@@ -43,6 +43,7 @@ pub(crate) enum DeclareDecision {
 ///
 /// Information received from other ships is tracked separately
 /// to account for sender reliability and potentially false clues.
+#[derive(Debug)]
 pub(crate) struct ClueInfos {
     /// Strongest verified clue collected from each island.
     pub verified_clues: BTreeMap<IslandId, Clue>,

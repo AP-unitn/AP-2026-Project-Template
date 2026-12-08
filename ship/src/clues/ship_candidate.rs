@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 ///
 /// These scores represent heuristic confidence rather than
 /// actual probabilities.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct ShipCandidates {
     /// Candidate cells and their accumulated clue weights.
     weighted_candidates: BTreeMap<Cell, u32>,

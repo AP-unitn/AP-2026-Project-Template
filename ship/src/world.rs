@@ -738,3 +738,6 @@ mod tests {
         assert_ne!(obs1, obs2);
     }
 }
+#[cfg(test)]
+#[path = "agent_channel_tests.rs"]
+mod agent_channel_tests;
