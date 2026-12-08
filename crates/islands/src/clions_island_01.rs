@@ -191,7 +191,7 @@ mod test {
             params: Params::default().with_archipelago_radius(RADIUS),
         });
         let mut clues: Vec<Clue> = Vec::new();
-        for i in 0..4 {
+        for _i in 0..4 {
             assert_eq!(island.can_moor(SHIP), MoorResponse::Accepted);
             island.moor(SHIP);
             let rounds = island.remaining_wait(SHIP).unwrap();
@@ -329,7 +329,7 @@ mod test {
             params: Params::default().with_archipelago_radius(TEST_RADIUS),
         });
         let mut clues = Vec::new();
-        for i in 0..4 {
+        for _i in 0..4 {
             island.moor(SHIP);
             for j in 0..island.remaining_wait(SHIP).unwrap() {
                 island.round_advance(j);

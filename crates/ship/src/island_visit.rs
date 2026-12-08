@@ -1,0 +1,1 @@
+// getting clue from island
