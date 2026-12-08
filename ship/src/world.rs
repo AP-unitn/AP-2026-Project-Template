@@ -6,6 +6,7 @@
 // with memory, brain and protocol adapters.
 #![expect(dead_code)]
 
+use crate::mock_messages_crate::{Delivered, Event, ShipView, Welcome};
 use clue::Clue;
 use geometry::{Cell, DefaultMap, Direction};
 use islandtrait::island::{HistoryResponse, RepairHullResponse};
@@ -58,6 +59,55 @@ impl StaticWorld {
     }
 
     // TODO: Add from_welcome(Welcome) when the official message is available.
+}
+
+pub(crate) fn adapt_welcome(welcome: Welcome) -> StaticWorld {
+    StaticWorld::new(
+        welcome.ship,
+        welcome.roster,
+        welcome.params,
+        welcome.map,
+        welcome.weather_seed,
+    )
+}
+
+pub(crate) fn adapt_round_result(
+    round: Round,
+    events: Vec<Event>,
+    inbox: Vec<Delivered>,
+    my_id: ShipId,
+) -> Vec<Observation> {
+    let mut observations: Vec<Observation> = events
+        .into_iter()
+        .map(|event| Observation {
+            round,
+            observation_event: event,
+        })
+        .collect();
+
+    observations.extend(inbox.into_iter().map(|message| Observation {
+        round: message.round,
+        observation_event: ObservationEvent::Communication(CommunicationEvent::MessageReceived {
+            sender: message.from,
+            receiver: my_id,
+            content: message.text,
+            clues: message.clues,
+            round: message.round,
+        }),
+    }));
+
+    observations
+}
+
+pub(crate) fn adapt_round_open(round: Round, deadline_ms: u32, view: ShipView) -> GameSnapshot {
+    GameSnapshot::new(
+        round,
+        deadline_ms,
+        view.me,
+        view.visible_ships,
+        view.visible_islands,
+        view.wind,
+    )
 }
 
 /// Information currently visible to our Ship in a single round.

@@ -9,5 +9,6 @@ mod world;
 
 mod clues;
 mod memory;
+mod mock_messages_crate;
 
 pub use agent::ShipAgent;
