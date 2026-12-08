@@ -33,9 +33,10 @@ use crate::world::{
     CombatEvent, DiplomacyEvent, GameSnapshot, IslandEvent, NavigationEvent, Observation, ObservationEvent,
     ObservedResult, ShotOutcome, SystemEvent, TreasureEvent,
 };
+use clue::Clue;
 use geometry::Cell;
 use shared::{IslandId, Round, ShipId};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A value together with the round in which it was observed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -192,6 +193,37 @@ fn sunk_ship_from_observation(observation: &Observation) -> Option<ShipId> {
     }
 }
 
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct IslandStats {
+    last_clue: Option<Observed<Clue>>,
+    exhausted: bool,
+    last_clue_refused: Option<Round>,
+    last_waiting: Option<Observed<u32>>,
+    last_moor_rejected: Option<Round>,
+}
+
+impl IslandStats {
+    pub(crate) fn last_clue(&self) -> Option<&Observed<Clue>> {
+        self.last_clue.as_ref()
+    }
+
+    pub(crate) fn exhausted(&self) -> bool {
+        self.exhausted
+    }
+
+    pub(crate) fn last_clue_refused(&self) -> Option<Round> {
+        self.last_clue_refused
+    }
+
+    pub(crate) fn last_waiting(&self) -> Option<&Observed<u32>> {
+        self.last_waiting.as_ref()
+    }
+
+    pub(crate) fn last_moor_rejected(&self) -> Option<Round> {
+        self.last_moor_rejected
+    }
+}
+
 /// State retained between rounds: strategic target, own hull history and pending action.
 /// At most one expectation is kept; hull observations are ordered by strictly increasing round.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -201,6 +233,7 @@ pub(crate) struct ShipMemory {
     pending_expectation: Option<Expectation>,
     action_history: Vec<Observed<Action>>,
     alliance_state: AllianceState,
+    island_stats: BTreeMap<IslandId, IslandStats>,
 }
 
 impl ShipMemory {
@@ -226,6 +259,67 @@ impl ShipMemory {
 
     pub(crate) fn alliance_state(&self) -> &AllianceState {
         &self.alliance_state
+    }
+
+    pub(crate) fn island_stats(&self, id: IslandId) -> Option<&IslandStats> {
+        self.island_stats.get(&id)
+    }
+
+    /// Updates per-island knowledge from observed events.
+    /// Older observations cannot overwrite more recent information.
+    /// Must be called before expectation reconciliation.
+    fn update_island_stats(&mut self, observations: &[Observation]) {
+        for elem in observations {
+            let round = elem.round;
+
+            match &elem.observation_event {
+                ObservationEvent::Island(IslandEvent::ClueReceived { island, clue }) => {
+                    let stats = self.island_stats.entry(*island).or_default();
+
+                    if stats.last_clue.as_ref().is_none_or(|old| round > old.round()) {
+                        stats.last_clue = Some(Observed::new(*clue, round));
+                    }
+                }
+
+                ObservationEvent::Island(IslandEvent::IslandOffersNothingMore { island }) => {
+                    let stats = self.island_stats.entry(*island).or_default();
+
+                    stats.exhausted = true;
+                }
+
+                ObservationEvent::Island(IslandEvent::ClueRefused { island }) => {
+                    let stats = self.island_stats.entry(*island).or_default();
+
+                    if stats.last_clue_refused.is_none_or(|old| round > old) {
+                        stats.last_clue_refused = Some(round);
+                    }
+                }
+
+                ObservationEvent::Island(IslandEvent::WaitingForClue { island, rounds }) => {
+                    let stats = self.island_stats.entry(*island).or_default();
+
+                    if stats.last_waiting.as_ref().is_none_or(|old| round > old.round()) {
+                        stats.last_waiting = Some(Observed::new(*rounds, round));
+                    }
+                }
+
+                ObservationEvent::System(SystemEvent::ActionRejected) => {
+                    if let Some(expectation) = self.pending_expectation {
+                        if expectation.round() == round {
+                            if let ExpectationKind::Moor { island_id } = expectation.kind() {
+                                let stats = self.island_stats.entry(island_id).or_default();
+
+                                if stats.last_moor_rejected.is_none_or(|old| round > old) {
+                                    stats.last_moor_rejected = Some(round);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                _ => {}
+            }
+        }
     }
 
     fn update_alliance_state(&mut self, snapshot: &GameSnapshot, observations: &[Observation], my_id: ShipId) {
@@ -486,6 +580,7 @@ pub(crate) fn update_memory(
 ) -> ShipMemory {
     memory.update_hull_history(snapshot);
     memory.update_alliance_state(snapshot, observations, my_id);
+    memory.update_island_stats(observations);
     memory.reconcile_expectation(snapshot, observations, my_id);
     memory.expire_expectation(snapshot.round());
     memory.cleanup_target(observations);
@@ -1528,5 +1623,195 @@ mod test_support {
         assert!(!state.has_incoming_proposal(ShipId(2)));
         assert!(!state.has_incoming_proposal(ShipId(3)));
         assert!(state.has_incoming_proposal(ShipId(4)));
+    }
+    #[test]
+    fn island_stats_initially_empty() {
+        let memory = ShipMemory::new();
+
+        assert!(memory.island_stats.is_empty());
+        assert!(memory.island_stats(IslandId(1)).is_none());
+
+        let stats = IslandStats::default();
+
+        assert!(stats.last_clue().is_none());
+        assert!(!stats.exhausted());
+        assert!(stats.last_clue_refused().is_none());
+        assert!(stats.last_waiting().is_none());
+        assert!(stats.last_moor_rejected().is_none());
+    }
+    #[test]
+    fn island_stats_records_received_clue() {
+        let mut memory = ShipMemory::new();
+        let island = IslandId(1);
+
+        let clue = Clue::Within {
+            centre: Cell { q: 0, r: 0 },
+            radius: 2,
+        };
+
+        let observations = [observation(
+            5,
+            ObservationEvent::Island(IslandEvent::ClueReceived { island, clue }),
+        )];
+
+        memory.update_island_stats(&observations);
+
+        let stats = memory.island_stats(island).unwrap();
+
+        assert_eq!(stats.last_clue(), Some(&Observed::new(clue, 5)));
+
+        assert!(!stats.exhausted());
+        assert!(stats.last_clue_refused().is_none());
+    }
+    #[test]
+    fn island_stats_records_island_responses() {
+        let mut memory = ShipMemory::new();
+        let island = IslandId(1);
+
+        let observations = [
+            observation(3, ObservationEvent::Island(IslandEvent::ClueRefused { island })),
+            observation(
+                4,
+                ObservationEvent::Island(IslandEvent::WaitingForClue { island, rounds: 5 }),
+            ),
+            observation(
+                6,
+                ObservationEvent::Island(IslandEvent::IslandOffersNothingMore { island }),
+            ),
+        ];
+
+        memory.update_island_stats(&observations);
+
+        let stats = memory.island_stats(island).unwrap();
+
+        assert_eq!(stats.last_clue_refused(), Some(3));
+        assert_eq!(stats.last_waiting(), Some(&Observed::new(5, 4)));
+        assert!(stats.exhausted());
+        assert!(stats.last_clue().is_none());
+    }
+    #[test]
+    fn island_stats_keeps_islands_independent() {
+        let mut memory = ShipMemory::new();
+
+        let observations = [
+            observation(
+                3,
+                ObservationEvent::Island(IslandEvent::IslandOffersNothingMore { island: IslandId(1) }),
+            ),
+            observation(
+                4,
+                ObservationEvent::Island(IslandEvent::WaitingForClue {
+                    island: IslandId(2),
+                    rounds: 3,
+                }),
+            ),
+        ];
+
+        memory.update_island_stats(&observations);
+
+        let first = memory.island_stats(IslandId(1)).unwrap();
+        let second = memory.island_stats(IslandId(2)).unwrap();
+
+        assert!(first.exhausted());
+        assert!(first.last_waiting().is_none());
+
+        assert!(!second.exhausted());
+        assert_eq!(second.last_waiting(), Some(&Observed::new(3, 4)));
+
+        assert!(memory.island_stats(IslandId(3)).is_none());
+    }
+    #[test]
+    fn island_stats_ignores_old_and_duplicate_observations() {
+        let mut memory = ShipMemory::new();
+        let island = IslandId(1);
+
+        let recent_clue = Clue::Within {
+            centre: Cell { q: 0, r: 0 },
+            radius: 1,
+        };
+
+        let old_clue = Clue::Within {
+            centre: Cell { q: 0, r: 0 },
+            radius: 4,
+        };
+
+        let recent = [
+            observation(
+                10,
+                ObservationEvent::Island(IslandEvent::ClueReceived {
+                    island,
+                    clue: recent_clue,
+                }),
+            ),
+            observation(
+                10,
+                ObservationEvent::Island(IslandEvent::WaitingForClue { island, rounds: 2 }),
+            ),
+            observation(10, ObservationEvent::Island(IslandEvent::ClueRefused { island })),
+        ];
+
+        memory.update_island_stats(&recent);
+
+        let previous = memory.island_stats(island).unwrap().clone();
+
+        for round in [5, 10] {
+            let obsolete = [
+                observation(
+                    round,
+                    ObservationEvent::Island(IslandEvent::ClueReceived { island, clue: old_clue }),
+                ),
+                observation(
+                    round,
+                    ObservationEvent::Island(IslandEvent::WaitingForClue { island, rounds: 9 }),
+                ),
+                observation(round, ObservationEvent::Island(IslandEvent::ClueRefused { island })),
+            ];
+
+            memory.update_island_stats(&obsolete);
+        }
+
+        assert_eq!(memory.island_stats(island), Some(&previous));
+    }
+    #[test]
+    fn island_stats_records_rejected_moor_before_reconciliation() {
+        let mut memory = ShipMemory::new();
+        let island = IslandId(1);
+
+        memory.record_expectation(Expectation::new(10, ExpectationKind::Moor { island_id: island }));
+
+        let observations = [observation(10, ObservationEvent::System(SystemEvent::ActionRejected))];
+
+        let memory = update_memory(&make_snapshot(11, 6), &observations, memory, ShipId(1));
+
+        let stats = memory.island_stats(island).unwrap();
+
+        assert_eq!(stats.last_moor_rejected(), Some(10));
+
+        // Reconciliation must still clear the expectation.
+        assert!(memory.pending_expectation().is_none());
+    }
+    #[test]
+    fn island_stats_ignores_unrelated_rejections() {
+        let island = IslandId(1);
+
+        let rejection = [observation(10, ObservationEvent::System(SystemEvent::ActionRejected))];
+
+        let expectations = [
+            None,
+            Some(Expectation::new(9, ExpectationKind::Moor { island_id: island })),
+            Some(Expectation::new(10, ExpectationKind::AskClue { island_id: island })),
+        ];
+
+        for expectation in expectations {
+            let mut memory = ShipMemory::new();
+
+            if let Some(expectation) = expectation {
+                memory.record_expectation(expectation);
+            }
+
+            memory.update_island_stats(&rejection);
+
+            assert!(memory.island_stats.is_empty());
+        }
     }
 }
