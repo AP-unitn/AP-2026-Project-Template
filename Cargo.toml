@@ -1,13 +1,15 @@
 
 [workspace]
-members = ["crates/islands"]
-default-members = [".", "crates/islands"]
+members = ["crates/islands", "crates/ship"]
+default-members = [".", "crates/islands", "crates/ship"]
 
 
 [workspace.dependencies]
 islandtrait = { package = "ap-2026-common-code-islandtrait", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026", rev = "940ae81" }
 clues = { package = "ap-2026-common-code-clues", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026", rev = "940ae81" }
 geometry = { package = "ap-2026-common-code-geometry", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026", rev = "940ae81" }
+shared = { package = "ap-2026-common-code-shared", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026", rev = "940ae81" }
+wind = { package = "ap-2026-common-code-wind", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026", rev = "940ae81" }
 
 [package]
 name = "pAp-clions-project-2026"
