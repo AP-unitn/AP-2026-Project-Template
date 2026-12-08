@@ -1,12 +1,16 @@
-//! Persistent Ship state and reconciliation of submitted actions with observed results.
+//! Persistent ship state and reconciliation of submitted actions
+//! with observed results.
 //!
-//! The brain owns this memory; diplomacy maintains its own alliance state.
+//! The ShipAgent owns this memory, which tracks:
+//! - Own hull history.
+//! - Submitted action history.
+//! - Strategic target.
+//! - Pending action expectations.
+//! - Alliance state and known proposals.
 #![expect(dead_code)]
 // TODO: Complete integration once the remaining modules are available.
 //
 // Common Code:
-// - Add last_action: Option<(Round, Action)> to ShipMemory.
-// - Implement record_action() and automatic Expectation construction.
 // - Verify that all Action variants are covered.
 //
 // Protocol adapter:
@@ -31,6 +35,7 @@ use crate::world::{
 };
 use geometry::Cell;
 use shared::{IslandId, Round, ShipId};
+use std::collections::BTreeSet;
 
 /// A value together with the round in which it was observed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,6 +104,94 @@ impl Expectation {
     }
 }
 
+// Alliance state
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct AllianceState {
+    ally: Option<ShipId>,
+    outgoing_proposal: Option<ShipId>,
+    incoming_proposals: BTreeSet<ShipId>,
+}
+
+impl AllianceState {
+    // the boat initially doesn't have Alliances
+    pub(crate) fn new() -> Self {
+        Self {
+            ally: None,
+            outgoing_proposal: None,
+            incoming_proposals: BTreeSet::new(),
+        }
+    }
+    pub(crate) fn receive_proposal(&mut self, sender: ShipId) {
+        self.incoming_proposals.insert(sender);
+    }
+    fn set_outgoing_proposal(&mut self, target: ShipId) {
+        self.outgoing_proposal = Some(target);
+    }
+    pub(crate) fn has_ally(&self) -> bool {
+        self.ally.is_some()
+    }
+    pub(crate) fn get_ally(&self) -> Option<ShipId> {
+        self.ally
+    }
+    pub(crate) fn form_alliance(&mut self, ally: ShipId) {
+        self.ally = Some(ally);
+        self.outgoing_proposal = None;
+        self.incoming_proposals.remove(&ally);
+    }
+    fn break_alliance(&mut self) {
+        self.ally = None;
+    }
+
+    fn remove_proposal(&mut self, sender: ShipId) {
+        self.incoming_proposals.remove(&sender);
+    }
+
+    pub(crate) fn has_incoming_proposal(&self, sender: ShipId) -> bool {
+        self.incoming_proposals.contains(&sender)
+    }
+
+    pub(crate) fn outgoing_proposal(&self) -> Option<ShipId> {
+        self.outgoing_proposal
+    }
+
+    pub(crate) fn incoming_proposals(&self) -> &BTreeSet<ShipId> {
+        &self.incoming_proposals
+    }
+
+    fn remove_sunk_ship(&mut self, ship: ShipId) {
+        self.incoming_proposals.remove(&ship);
+
+        if self.outgoing_proposal == Some(ship) {
+            self.outgoing_proposal = None;
+        }
+
+        if self.ally == Some(ship) {
+            self.ally = None;
+        }
+    }
+}
+
+fn sunk_ship_from_observation(observation: &Observation) -> Option<ShipId> {
+    match &observation.observation_event {
+        ObservationEvent::Combat(CombatEvent::BombardmentObserved {
+            victim,
+            outcome: ObservedResult::Killed,
+            ..
+        }) => Some(*victim),
+
+        ObservationEvent::Combat(CombatEvent::Sunk { ship, .. }) => Some(*ship),
+
+        ObservationEvent::Combat(CombatEvent::ShotResult {
+            target,
+            outcome: ShotOutcome::Kill,
+        }) => Some(*target),
+
+        ObservationEvent::Navigation(NavigationEvent::RockStruck { ship, sunk: true }) => Some(*ship),
+
+        _ => None,
+    }
+}
+
 /// State retained between rounds: strategic target, own hull history and pending action.
 /// At most one expectation is kept; hull observations are ordered by strictly increasing round.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -107,6 +200,7 @@ pub(crate) struct ShipMemory {
     hull_history: Vec<Observed<u32>>,
     pending_expectation: Option<Expectation>,
     action_history: Vec<Observed<Action>>,
+    alliance_state: AllianceState,
 }
 
 impl ShipMemory {
@@ -128,6 +222,58 @@ impl ShipMemory {
     /// Borrows the unresolved expectation, if any.
     pub(crate) fn pending_expectation(&self) -> Option<&Expectation> {
         self.pending_expectation.as_ref()
+    }
+
+    pub(crate) fn alliance_state(&self) -> &AllianceState {
+        &self.alliance_state
+    }
+
+    fn update_alliance_state(&mut self, snapshot: &GameSnapshot, observations: &[Observation], my_id: ShipId) {
+        let state = &mut self.alliance_state;
+
+        for observation in observations {
+            if let Some(ship) = sunk_ship_from_observation(observation) {
+                state.remove_sunk_ship(ship);
+            }
+            match &observation.observation_event {
+                ObservationEvent::Diplomacy(DiplomacyEvent::AllianceProposed { from, to }) => {
+                    if *from == my_id {
+                        state.set_outgoing_proposal(*to);
+                    } else if *to == my_id {
+                        state.receive_proposal(*from);
+                    } else {
+                        state.remove_proposal(*from);
+                    }
+                }
+
+                ObservationEvent::Diplomacy(DiplomacyEvent::AllianceFormed { first, second }) => {
+                    if *first == my_id {
+                        state.form_alliance(*second);
+                    } else if *second == my_id {
+                        state.form_alliance(*first);
+                    } else {
+                        state.remove_proposal(*first);
+                        state.remove_proposal(*second);
+                    }
+                }
+
+                ObservationEvent::Diplomacy(DiplomacyEvent::AllianceBroken { first, second }) => {
+                    if *first == my_id || *second == my_id {
+                        state.break_alliance();
+                    }
+                }
+
+                _ => {}
+            }
+        }
+
+        // Synchronize alliance state with the current snapshot.
+        if state.get_ally() != snapshot.me().ally() {
+            match snapshot.me().ally() {
+                Some(ally) => state.form_alliance(ally),
+                None => state.break_alliance(),
+            }
+        }
     }
 
     /// Sets or replaces the target selected by the brain.
@@ -291,42 +437,12 @@ impl ShipMemory {
     /// Clears the target only on observed evidence of its sinking.
     /// Loss of visibility alone does not invalidate a target.
     fn cleanup_target(&mut self, observations: &[Observation]) {
-        if let Some(target_ship) = self.target {
-            for elem in observations {
-                match &elem.observation_event {
-                    ObservationEvent::Combat(CombatEvent::Sunk { ship, .. }) => {
-                        if *ship == target_ship {
-                            self.clear_target();
-                            return;
-                        }
-                    }
-                    ObservationEvent::Combat(CombatEvent::ShotResult {
-                        target,
-                        outcome: ShotOutcome::Kill,
-                    }) => {
-                        if *target == target_ship {
-                            self.clear_target();
-                            return;
-                        }
-                    }
-                    ObservationEvent::Combat(CombatEvent::BombardmentObserved {
-                        victim,
-                        outcome: ObservedResult::Killed,
-                        ..
-                    }) => {
-                        if *victim == target_ship {
-                            self.clear_target();
-                            return;
-                        }
-                    }
-                    ObservationEvent::Navigation(NavigationEvent::RockStruck { ship, sunk: true }) => {
-                        if *ship == target_ship {
-                            self.clear_target();
-                            return;
-                        }
-                    }
-                    _ => {}
-                }
+        if let Some(target) = self.target {
+            if observations
+                .iter()
+                .any(|obs| sunk_ship_from_observation(obs) == Some(target))
+            {
+                self.target = None;
             }
         }
     }
@@ -369,6 +485,7 @@ pub(crate) fn update_memory(
     my_id: ShipId,
 ) -> ShipMemory {
     memory.update_hull_history(snapshot);
+    memory.update_alliance_state(snapshot, observations, my_id);
     memory.reconcile_expectation(snapshot, observations, my_id);
     memory.expire_expectation(snapshot.round());
     memory.cleanup_target(observations);
@@ -1124,5 +1241,292 @@ mod test_support {
 
         assert_eq!(memory.target(), Some(ShipId(2)));
         assert_eq!(memory.pending_expectation(), Some(&expectation));
+    }
+
+    #[test]
+    fn test_new_alliance_state() {
+        let alleanza = AllianceState::new();
+        assert_eq!(alleanza.ally, None);
+        assert!(alleanza.incoming_proposals.is_empty());
+        assert_eq!(alleanza.outgoing_proposal, None);
+        // ally test
+        assert!(!alleanza.has_ally());
+        //get ally test
+        assert_eq!(alleanza.get_ally(), None);
+    }
+
+    #[test]
+    fn test_receive_proposal() {
+        let mut alleanza = AllianceState::new();
+        alleanza.receive_proposal(ShipId(2));
+        alleanza.receive_proposal(ShipId(3));
+
+        assert_eq!(alleanza.incoming_proposals.len(), 2);
+
+        assert!(alleanza.has_incoming_proposal(ShipId(2)));
+        assert!(alleanza.has_incoming_proposal(ShipId(3)));
+        assert!(!alleanza.has_ally());
+    }
+    #[test]
+    fn test_duplicate_proposal() {
+        let mut alleanza = AllianceState::new();
+        alleanza.receive_proposal(ShipId(2));
+        alleanza.receive_proposal(ShipId(2));
+
+        assert_eq!(alleanza.incoming_proposals.len(), 1);
+        assert!(alleanza.has_incoming_proposal(ShipId(2)));
+
+        assert!(!alleanza.has_ally());
+    }
+    #[test]
+    fn test_outgoing_proposal() {
+        let mut alleanza = AllianceState::new();
+        alleanza.set_outgoing_proposal(ShipId(2));
+
+        assert_eq!(alleanza.outgoing_proposal, Some(ShipId(2)));
+
+        alleanza.set_outgoing_proposal(ShipId(3));
+
+        assert_eq!(alleanza.outgoing_proposal, Some(ShipId(3)));
+    }
+    #[test]
+    fn test_form_alliance() {
+        let mut alleanza = AllianceState::new();
+
+        alleanza.receive_proposal(ShipId(2));
+        alleanza.receive_proposal(ShipId(3));
+        alleanza.set_outgoing_proposal(ShipId(2));
+
+        alleanza.form_alliance(ShipId(2));
+
+        // assert di testing
+        assert!(alleanza.has_ally());
+        assert_eq!(alleanza.get_ally(), Some(ShipId(2)));
+        assert_eq!(alleanza.outgoing_proposal, None);
+
+        assert!(!alleanza.has_incoming_proposal(ShipId(2)));
+        assert!(alleanza.has_incoming_proposal(ShipId(3)));
+
+        assert_eq!(alleanza.incoming_proposals.len(), 1);
+    }
+
+    // che dolore
+    #[test]
+    fn test_break_alliance() {
+        let mut alleanza = AllianceState::new();
+
+        alleanza.receive_proposal(ShipId(2));
+
+        alleanza.form_alliance(ShipId(2));
+
+        assert!(alleanza.has_ally());
+        assert_eq!(alleanza.get_ally(), Some(ShipId(2)));
+
+        alleanza.break_alliance();
+
+        assert!(!alleanza.has_ally());
+        assert_eq!(alleanza.get_ally(), None);
+    }
+    #[test]
+    fn test_remove_proposal() {
+        let mut alleanza = AllianceState::new();
+
+        alleanza.receive_proposal(ShipId(2));
+        alleanza.receive_proposal(ShipId(3));
+
+        alleanza.remove_proposal(ShipId(2));
+
+        assert!(!alleanza.has_incoming_proposal(ShipId(2)));
+        assert!(alleanza.has_incoming_proposal(ShipId(3)));
+
+        assert_eq!(alleanza.incoming_proposals.len(), 1);
+    }
+
+    #[test]
+    fn remove_sunk_ship_clears_related_proposals() {
+        let mut state = AllianceState::new();
+
+        state.receive_proposal(ShipId(2));
+        state.receive_proposal(ShipId(3));
+        state.set_outgoing_proposal(ShipId(2));
+
+        state.remove_sunk_ship(ShipId(2));
+
+        assert!(!state.has_incoming_proposal(ShipId(2)));
+        assert!(state.has_incoming_proposal(ShipId(3)));
+        assert_eq!(state.outgoing_proposal(), None);
+    }
+
+    #[test]
+    fn remove_sunk_ship_preserves_unrelated_state() {
+        let mut state = AllianceState::new();
+
+        state.receive_proposal(ShipId(2));
+        state.set_outgoing_proposal(ShipId(3));
+
+        let previous = state.clone();
+
+        state.remove_sunk_ship(ShipId(4));
+
+        assert_eq!(state, previous);
+    }
+
+    #[test]
+    fn remove_sunk_ship_clears_ally() {
+        let mut state = AllianceState::new();
+
+        state.form_alliance(ShipId(2));
+        state.receive_proposal(ShipId(3));
+
+        state.remove_sunk_ship(ShipId(2));
+
+        assert_eq!(state.get_ally(), None);
+        assert!(state.has_incoming_proposal(ShipId(3)));
+    }
+
+    #[test]
+    fn update_alliance_state_records_proposals() {
+        let mut memory = ShipMemory::new();
+        let snapshot = make_snapshot(2, 6);
+
+        let observations = [
+            observation(
+                1,
+                ObservationEvent::Diplomacy(DiplomacyEvent::AllianceProposed {
+                    from: ShipId(2),
+                    to: ShipId(1),
+                }),
+            ),
+            observation(
+                1,
+                ObservationEvent::Diplomacy(DiplomacyEvent::AllianceProposed {
+                    from: ShipId(1),
+                    to: ShipId(3),
+                }),
+            ),
+        ];
+
+        memory.update_alliance_state(&snapshot, &observations, ShipId(1));
+
+        let state = memory.alliance_state();
+
+        assert!(state.has_incoming_proposal(ShipId(2)));
+        assert_eq!(state.outgoing_proposal(), Some(ShipId(3)));
+        assert_eq!(state.get_ally(), None);
+    }
+
+    #[test]
+    fn update_alliance_state_forms_alliance() {
+        let mut memory = ShipMemory::new();
+
+        memory.alliance_state.receive_proposal(ShipId(2));
+        memory.alliance_state.set_outgoing_proposal(ShipId(3));
+
+        let snapshot = SnapshotBuilder::new().round(2).ally(Some(ShipId(2))).build();
+
+        let observations = [observation(
+            1,
+            ObservationEvent::Diplomacy(DiplomacyEvent::AllianceFormed {
+                first: ShipId(1),
+                second: ShipId(2),
+            }),
+        )];
+
+        memory.update_alliance_state(&snapshot, &observations, ShipId(1));
+
+        let state = memory.alliance_state();
+
+        assert_eq!(state.get_ally(), Some(ShipId(2)));
+        assert_eq!(state.outgoing_proposal(), None);
+        assert!(!state.has_incoming_proposal(ShipId(2)));
+    }
+
+    #[test]
+    fn update_alliance_state_breaks_alliance() {
+        let mut memory = ShipMemory::new();
+
+        memory.alliance_state.form_alliance(ShipId(2));
+
+        let snapshot = make_snapshot(2, 6);
+
+        let observations = [observation(
+            1,
+            ObservationEvent::Diplomacy(DiplomacyEvent::AllianceBroken {
+                first: ShipId(2),
+                second: ShipId(1),
+            }),
+        )];
+
+        memory.update_alliance_state(&snapshot, &observations, ShipId(1));
+
+        assert!(!memory.alliance_state().has_ally());
+    }
+
+    #[test]
+    fn update_alliance_state_removes_sunk_ship() {
+        let mut memory = ShipMemory::new();
+
+        memory.alliance_state.receive_proposal(ShipId(2));
+        memory.alliance_state.receive_proposal(ShipId(3));
+        memory.alliance_state.set_outgoing_proposal(ShipId(2));
+
+        let snapshot = make_snapshot(2, 6);
+
+        let observations = [observation(
+            1,
+            ObservationEvent::Combat(CombatEvent::Sunk {
+                ship: ShipId(2),
+                cause: CauseOfSinking::Unknown,
+            }),
+        )];
+
+        // Verify integration with the complete memory update.
+        let memory = update_memory(&snapshot, &observations, memory, ShipId(1));
+
+        let state = memory.alliance_state();
+
+        assert!(!state.has_incoming_proposal(ShipId(2)));
+        assert!(state.has_incoming_proposal(ShipId(3)));
+        assert_eq!(state.outgoing_proposal(), None);
+    }
+
+    #[test]
+    fn update_alliance_state_snapshot_takes_precedence() {
+        let mut memory = ShipMemory::new();
+
+        memory.alliance_state.form_alliance(ShipId(2));
+
+        let snapshot = SnapshotBuilder::new().round(2).ally(Some(ShipId(3))).build();
+
+        memory.update_alliance_state(&snapshot, &[], ShipId(1));
+
+        assert_eq!(memory.alliance_state().get_ally(), Some(ShipId(3)));
+    }
+
+    #[test]
+    fn update_alliance_state_removes_allied_proposers() {
+        let mut memory = ShipMemory::new();
+
+        memory.alliance_state.receive_proposal(ShipId(2));
+        memory.alliance_state.receive_proposal(ShipId(3));
+        memory.alliance_state.receive_proposal(ShipId(4));
+
+        let snapshot = make_snapshot(2, 6);
+
+        let observations = [observation(
+            1,
+            ObservationEvent::Diplomacy(DiplomacyEvent::AllianceFormed {
+                first: ShipId(2),
+                second: ShipId(3),
+            }),
+        )];
+
+        memory.update_alliance_state(&snapshot, &observations, ShipId(1));
+
+        let state = memory.alliance_state();
+
+        assert!(!state.has_incoming_proposal(ShipId(2)));
+        assert!(!state.has_incoming_proposal(ShipId(3)));
+        assert!(state.has_incoming_proposal(ShipId(4)));
     }
 }
