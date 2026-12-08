@@ -6,11 +6,15 @@
 // with memory, brain and protocol adapters.
 #![expect(dead_code)]
 
-use crate::mock_messages_crate::{Delivered, Event, ShipView, Welcome};
+use crate::{
+    mock_messages_crate::{Delivered, Event, ShipView, Welcome},
+    routing::island_footprints,
+};
 use clue::Clue;
 use geometry::{Cell, DefaultMap, Direction};
 use islandtrait::island::{HistoryResponse, RepairHullResponse};
 use shared::{IslandId, Params, Round, Seed, ShipId};
+use std::collections::HashMap;
 
 /// Data received at the beginning of a game and unchanged between rounds.
 #[derive(Debug)]
@@ -20,16 +24,19 @@ pub(crate) struct StaticWorld {
     params: Params,
     map: DefaultMap,
     weather_seed: Seed,
+    islands: HashMap<IslandId, Vec<Cell>>,
 }
 
 impl StaticWorld {
     pub(crate) fn new(id: ShipId, roster: Vec<ShipId>, params: Params, map: DefaultMap, weather_seed: Seed) -> Self {
+        let islands = island_footprints(&map);
         Self {
             id,
             roster,
             params,
             map,
             weather_seed,
+            islands,
         }
     }
 
@@ -51,6 +58,13 @@ impl StaticWorld {
 
     pub(crate) fn weather_seed(&self) -> Seed {
         self.weather_seed
+    }
+
+    /// Returns the cells of every island, grouped by island.
+    ///
+    /// Computed once from the map when the world is built.
+    pub(crate) fn islands(&self) -> &HashMap<IslandId, Vec<Cell>> {
+        &self.islands
     }
 
     /// Checks the public roster, not the current visibility of a ship.
