@@ -36,6 +36,7 @@ enum Presence {
     NeverSeen,
 }
 
+#[derive(Debug)]
 struct OpponentInfo {
     id: ShipId,
     presence: Presence,
@@ -105,12 +106,13 @@ impl OpponentInfo {
     }
 }
 
-struct OpponentMemory {
+#[derive(Debug)]
+pub(crate) struct OpponentMemory {
     opponents: BTreeMap<ShipId, OpponentInfo>,
 }
 
 impl OpponentMemory {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             opponents: BTreeMap::new(),
         }
@@ -131,14 +133,14 @@ impl OpponentMemory {
         self.opponents.get_mut(&id)
     }
 
-    fn initialize_roster(&mut self, world: &StaticWorld) {
+    pub(crate) fn initialize_roster(&mut self, world: &StaticWorld) {
         for i in world.roster() {
             if *i != world.id() {
                 self.register_opponent(*i);
             }
         }
     }
-    fn update_visibility(&mut self, snapshot: &GameSnapshot) {
+    pub(crate) fn update_visibility(&mut self, snapshot: &GameSnapshot) {
         for opponent in self.opponents.values_mut() {
             if let Some(ship) = snapshot.visible_ship(opponent.id) {
                 opponent.observe(ship.position(), snapshot.round());
@@ -147,7 +149,7 @@ impl OpponentMemory {
             }
         }
     }
-    fn process_observation(&mut self, observation: &Observation) {
+    pub(crate) fn process_observation(&mut self, observation: &Observation) {
         if let ObservationEvent::Combat(event) = &observation.observation_event {
             match event {
                 CombatEvent::ShotAtUs { attacker } => {
