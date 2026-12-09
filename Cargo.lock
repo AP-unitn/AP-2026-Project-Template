@@ -137,6 +137,7 @@ dependencies = [
  "ap-2026-common-code-clues 0.1.0 (git+https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git?rev=03a0a231da83879bd2f320f12f698bb3c9c9ff15)",
  "ap-2026-common-code-conformance",
  "ap-2026-common-code-geometry 0.1.0 (git+https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git?rev=03a0a231da83879bd2f320f12f698bb3c9c9ff15)",
+ "ap-2026-common-code-islandtrait 0.1.0 (git+https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git?rev=03a0a231da83879bd2f320f12f698bb3c9c9ff15)",
  "ap-2026-common-code-shared 0.1.0 (git+https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git?rev=03a0a231da83879bd2f320f12f698bb3c9c9ff15)",
  "ap-2026-common-code-views 0.1.0 (git+https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git?rev=03a0a231da83879bd2f320f12f698bb3c9c9ff15)",
  "rand",

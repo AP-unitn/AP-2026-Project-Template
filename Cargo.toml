@@ -8,3 +8,4 @@ shared = { package = "ap-2026-common-code-shared", git = "https://github.com/Sha
 chart = { package = "ap-2026-common-code-conformance", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "fcb9db810fd18ac3158462181a9ad4b39e18037d" }
 views = { package = "ap-2026-common-code-views", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "03a0a231da83879bd2f320f12f698bb3c9c9ff15" }
 clues = { package = "ap-2026-common-code-clues", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "03a0a231da83879bd2f320f12f698bb3c9c9ff15" }
+islandtrait = { package = "ap-2026-common-code-islandtrait", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "03a0a231da83879bd2f320f12f698bb3c9c9ff15" }

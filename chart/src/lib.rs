@@ -3,9 +3,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use chart::GenError;
 // use chart::Chart; //TODO: keep an eye on when it will be implemented.
 use clues::Clue;
-use geometry::{Cell, DefaultMap, Direction, Terrain};
+use geometry::{Cell, DefaultMap, Direction, Map, Terrain};
+use islandtrait::island::Island;
 use rand::{Rng, RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use shared::{IslandId, Params, Round, Seed, ShipId};
@@ -60,10 +62,52 @@ pub enum Action {
 }
 
 pub struct GameChart {
-    pub map: DefaultMap,
-    pub treasure: Cell,
-    pub weather_seed: u64,
-    pub params: Params,
+    map: DefaultMap,
+    treasure: Cell,
+    weather_seed: u64,
+    params: Params,
+    ships: [ShipState; 6],
+    islands: BTreeMap<IslandId, Box<dyn Island>>,
+    round: Round,
+}
+
+struct ShipState {
+    id: ShipId,
+    pos: Cell,
+    hull: u32,
+    clues: Vec<Clue>,
+    allies: Vec<ShipId>,
+    moored_at: Option<IslandId>,
+    sunk_round: Option<Round>,
+}
+
+impl ShipState {
+    pub fn new_all() -> [Self; 6] {
+        [
+            ShipState::new(ShipId(0)),
+            ShipState::new(ShipId(1)),
+            ShipState::new(ShipId(2)),
+            ShipState::new(ShipId(3)),
+            ShipState::new(ShipId(4)),
+            ShipState::new(ShipId(5)),
+        ]
+    }
+
+    fn new(id: ShipId) -> Self {
+        ShipState {
+            id,
+            pos: Cell { q: 0, r: 0 },
+            hull: Params::default().hull_strength,
+            allies: Vec::new(),
+            clues: Vec::new(),
+            moored_at: None,
+            sunk_round: None,
+        }
+    }
+
+    const fn is_sunk(&self) -> bool {
+        self.sunk_round.is_some()
+    }
 }
 
 impl GameChart {
@@ -85,19 +129,40 @@ impl GameChart {
                     treasure,
                     weather_seed,
                     params: *params,
+                    ships: ShipState::new_all(),
+                    islands: BTreeMap::new(),
+                    round: Round::default(),
                 });
             }
         }
 
         None
     }
+
+    fn ship_state(&self, ship: ShipId) -> Option<&ShipState> {
+        self.ships.get(usize::from(ship.0))
+    }
+
+    fn afloat_ship_at(&self, cell: Cell) -> Option<ShipId> {
+        self.ships.iter().find(|s| !s.is_sunk() && s.pos == cell).map(|s| s.id)
+    }
+
+    fn island(&self, id: IslandId) -> Option<&dyn Island> {
+        self.islands.get(&id).map(AsRef::as_ref)
+    }
 }
 
-type ValidatedAction = Action; //TODO: move inside GameChart 
+struct MyValidatedAction {
+    action: Action,
+    ship_id: ShipId,
+}
 
+type ValidatedAction = MyValidatedAction; //TODO: move inside GameChart 
+
+//TODO: add Chart trait to this block
 #[allow(unused)]
 impl GameChart {
-    fn generate(seed: Seed, params: &Params) -> Result<Self, chart::GenError> {
+    fn generate(seed: Seed, params: &Params) -> Result<Self, GenError> {
         todo!()
     }
 
@@ -129,12 +194,12 @@ impl GameChart {
         todo!()
     }
 
-    /*fn map(&self) -> &impl Map {
-        todo!()
-    }*/
+    fn map(&self) -> &impl Map {
+        &self.map
+    }
 
     fn weather_seed(&self) -> Seed {
-        todo!()
+        self.weather_seed
     }
 
     fn round(&self) -> Round {

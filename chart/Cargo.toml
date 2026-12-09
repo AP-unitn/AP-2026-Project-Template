@@ -9,5 +9,6 @@ shared.workspace = true
 chart.workspace = true
 views.workspace = true
 clues.workspace = true
+islandtrait.workspace = true
 rand = "0.10.4"
 rand_chacha = "0.10.0"
