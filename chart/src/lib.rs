@@ -95,6 +95,7 @@ impl GameChart {
 
 type ValidatedAction = Action; //TODO: move inside GameChart 
 
+#[allow(unused)]
 impl GameChart {
     fn generate(seed: Seed, params: &Params) -> Result<Self, chart::GenError> {
         todo!()
