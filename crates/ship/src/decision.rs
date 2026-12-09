@@ -3,7 +3,7 @@
 use geometry::Cell;
 use shared::{IslandId, ShipId};
 
-#[derive(Debug, Clone, PartialEq, Eq, Copy)]
+#[derive(Debug, Clone, Hash, PartialEq, Eq, Copy)]
 pub enum Decision {
     Move(Cell),
     Moor(IslandId),

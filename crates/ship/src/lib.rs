@@ -8,3 +8,5 @@ mod island_visit;
 mod route;
 mod ship_memory;
 mod tracker;
+
+mod magi_system;
