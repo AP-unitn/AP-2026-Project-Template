@@ -3,7 +3,8 @@ members = ["admiralty", "cartographer", "chart"]
 resolver = "3"
 
 [workspace.dependencies]
-geometry = { package = "ap-2026-common-code-geometry", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "940ae812debc50841638c35f149efcbef7619202" }
-shared = { package = "ap-2026-common-code-shared", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "940ae812debc50841638c35f149efcbef7619202" }
-chart = { package = "ap-2026-common-code-conformance", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "05cb99a0c0cf2402715bafe684a5fde32f2a879d" }
-
+geometry = { package = "ap-2026-common-code-geometry", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "03a0a231da83879bd2f320f12f698bb3c9c9ff15" }
+shared = { package = "ap-2026-common-code-shared", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "03a0a231da83879bd2f320f12f698bb3c9c9ff15" }
+chart = { package = "ap-2026-common-code-conformance", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "fcb9db810fd18ac3158462181a9ad4b39e18037d" }
+views = { package = "ap-2026-common-code-views", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "03a0a231da83879bd2f320f12f698bb3c9c9ff15" }
+clues = { package = "ap-2026-common-code-clues", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026.git", rev = "03a0a231da83879bd2f320f12f698bb3c9c9ff15" }

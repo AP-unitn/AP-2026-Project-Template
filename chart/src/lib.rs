@@ -3,12 +3,61 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+// use chart::Chart; //TODO: keep an eye on when it will be implemented.
+use clues::Clue;
 use geometry::{Cell, DefaultMap, Direction, Terrain};
 use rand::{Rng, RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
-use shared::{IslandId, Params};
+use shared::{IslandId, Params, Round, Seed, ShipId};
+use views::{Rejection, Report, ShipView, SpectatorView};
 
 const MAX_GEN_ATTEMPTS: u64 = 1000;
+
+#[non_exhaustive]
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum Action {
+    /// Moves the Ship to a neighboring cell.
+    Move {
+        /// Destination cell.
+        to: Cell,
+    },
+
+    /// Attempts to moor the Ship at an Island.
+    Moor {
+        /// Identifier of the Island where the Ship intends to moor.
+        island: IslandId,
+    },
+
+    /// Requests a Clue from the Island where the Ship is moored.
+    AskClue,
+
+    /// Attempts to bombard another Ship.
+    Bombard {
+        /// Identifier of the Ship being targeted.
+        target: ShipId,
+    },
+
+    /// Proposes an alliance to another Ship.
+    ProposeAlliance {
+        /// Identifier of the Ship receiving the proposal.
+        to: ShipId,
+    },
+
+    /// Accepts an existing alliance proposal.
+    AcceptAlliance {
+        /// Identifier of the Ship that proposed the alliance.
+        proposer: ShipId,
+    },
+
+    /// Breaks the Ship's current alliance.
+    BreakAlliance,
+
+    /// Declares that the Treasure is located at the Ship's current cell.
+    Declare,
+
+    /// Performs no action during the round.
+    Hold,
+}
 
 pub struct GameChart {
     pub map: DefaultMap,
@@ -19,7 +68,8 @@ pub struct GameChart {
 
 impl GameChart {
     #[must_use]
-    pub fn generate(seed: u64, params: &Params) -> Option<Self> {
+    pub fn generate_old(seed: u64, params: &Params) -> Option<Self> {
+        //TODO: change return type to Result<Self, GenErr>
         if params.archipelago_radius <= params.vision_range {
             return None;
         }
@@ -40,6 +90,62 @@ impl GameChart {
         }
 
         None
+    }
+}
+
+type ValidatedAction = Action; //TODO: move inside GameChart 
+
+impl GameChart {
+    fn generate(seed: Seed, params: &Params) -> Result<Self, chart::GenError> {
+        todo!()
+    }
+
+    fn validate(&self, ship: ShipId, action: &Action) -> Result<ValidatedAction, Rejection> {
+        todo!()
+    }
+
+    fn apply(&mut self, action: ValidatedAction) {
+        todo!()
+    }
+
+    fn advance_round(&mut self) -> Vec<Report> {
+        todo!()
+    }
+
+    fn view_for(&self, ship: ShipId) -> Option<ShipView> {
+        todo!()
+    }
+
+    fn spectator_view(&self) -> SpectatorView {
+        todo!()
+    }
+
+    fn outcome(&self) -> Option<chart::Outcome> {
+        todo!()
+    }
+
+    fn params(&self) -> Params {
+        todo!()
+    }
+
+    /*fn map(&self) -> &impl Map {
+        todo!()
+    }*/
+
+    fn weather_seed(&self) -> Seed {
+        todo!()
+    }
+
+    fn round(&self) -> Round {
+        todo!()
+    }
+
+    fn is_sunken(&self, ship_id: ShipId) -> bool {
+        todo!()
+    }
+
+    fn learn(&mut self, to: ShipId, clues: &[Clue]) {
+        todo!()
     }
 }
 
