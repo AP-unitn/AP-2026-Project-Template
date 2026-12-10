@@ -1,13 +1,13 @@
 use crate::clues::generate_clues;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use chart::GenError;
+use crate::clues::is_solvable;
+use crate::{GameChart, ShipState};
+use conformance::GenError;
 use geometry::{Cell, DefaultMap, Direction, Terrain};
 use islandtrait::island::{Island, IslandInit};
 use rand::{Rng, RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use shared::{IslandId, Params, Seed};
-use crate::{GameChart, ShipState};
-use crate::clues::is_solvable;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 const MAX_GEN_ATTEMPTS: u64 = 1000;
 const CORNER_DIRECTIONS: [Direction; 6] = [
@@ -111,10 +111,7 @@ pub(crate) fn spawn_corners(radius: u32) -> [Cell; 6] {
     let r = radius.cast_signed();
     CORNER_DIRECTIONS.map(|dir| {
         let (dq, dr) = dir.offset();
-        Cell {
-            q: dq * r,
-            r: dr * r,
-        }
+        Cell { q: dq * r, r: dr * r }
     })
 }
 
@@ -203,9 +200,9 @@ fn place_treasure<R: Rng>(cells: &BTreeMap<Cell, Terrain>, forbidden: &BTreeSet<
             t == Terrain::Clear
                 && !forbidden.contains(&c)
                 && !c
-                .neighbours()
-                .into_iter()
-                .any(|n| matches!(cells.get(&n), Some(Terrain::Island(_) | Terrain::Cliff)))
+                    .neighbours()
+                    .into_iter()
+                    .any(|n| matches!(cells.get(&n), Some(Terrain::Island(_) | Terrain::Cliff)))
         })
         .map(|(&c, _)| c)
         .collect();

@@ -6,7 +6,7 @@ edition = "2024"
 [dependencies]
 geometry.workspace = true
 shared.workspace = true
-chart.workspace = true
+conformance.workspace = true
 views.workspace = true
 clues.workspace = true
 messages.workspace = true
