@@ -31,7 +31,7 @@ struct ShipState {
     pos: Cell,
     hull: u32,
     clues: Vec<Clue>,
-    allies: Vec<ShipId>,
+    ally: Option<ShipId>,
     moored_at: Option<IslandId>,
     sunk_round: Option<Round>,
 }
@@ -53,7 +53,7 @@ impl ShipState {
             id,
             pos: Cell { q: 0, r: 0 },
             hull: Params::default().hull_strength,
-            allies: Vec::new(),
+            ally: None,
             clues: Vec::new(),
             moored_at: None,
             sunk_round: None,
