@@ -156,7 +156,7 @@ impl Chart for GameChart {
     }
 
     fn is_sunken(&self, ship_id: ShipId) -> bool {
-        self.ship_state(ship_id).unwrap().is_sunk()
+        self.ship_state(ship_id).is_some_and(ShipState::is_sunk)
     }
 
     fn learn(&mut self, to: ShipId, clues: &[Clue]) {
