@@ -8,58 +8,13 @@ use chart::GenError;
 use clues::Clue;
 use geometry::{Cell, DefaultMap, Direction, Map, Terrain};
 use islandtrait::island::Island;
+use messages::messages::info_types::{Action, Outcome};
 use rand::{Rng, RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use shared::{IslandId, Params, Round, Seed, ShipId};
 use views::{Rejection, Report, ShipView, SpectatorView};
 
 const MAX_GEN_ATTEMPTS: u64 = 1000;
-
-#[non_exhaustive]
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub enum Action {
-    /// Moves the Ship to a neighboring cell.
-    Move {
-        /// Destination cell.
-        to: Cell,
-    },
-
-    /// Attempts to moor the Ship at an Island.
-    Moor {
-        /// Identifier of the Island where the Ship intends to moor.
-        island: IslandId,
-    },
-
-    /// Requests a Clue from the Island where the Ship is moored.
-    AskClue,
-
-    /// Attempts to bombard another Ship.
-    Bombard {
-        /// Identifier of the Ship being targeted.
-        target: ShipId,
-    },
-
-    /// Proposes an alliance to another Ship.
-    ProposeAlliance {
-        /// Identifier of the Ship receiving the proposal.
-        to: ShipId,
-    },
-
-    /// Accepts an existing alliance proposal.
-    AcceptAlliance {
-        /// Identifier of the Ship that proposed the alliance.
-        proposer: ShipId,
-    },
-
-    /// Breaks the Ship's current alliance.
-    BreakAlliance,
-
-    /// Declares that the Treasure is located at the Ship's current cell.
-    Declare,
-
-    /// Performs no action during the round.
-    Hold,
-}
 
 pub struct GameChart {
     map: DefaultMap,
@@ -181,7 +136,7 @@ impl GameChart {
         todo!()
     }
 
-    fn outcome(&self) -> Option<chart::Outcome> {
+    fn outcome(&self) -> Option<Outcome> {
         todo!()
     }
 
