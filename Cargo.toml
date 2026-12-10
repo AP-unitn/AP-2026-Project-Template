@@ -1,7 +1,7 @@
 
 [workspace]
-members = ["crates/islands", "crates/ship"]
-default-members = [".", "crates/islands", "crates/ship"]
+members = ["crates/*"]
+default-members = [".", "crates/*"]
 
 
 [workspace.dependencies]

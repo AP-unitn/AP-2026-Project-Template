@@ -1,0 +1,12 @@
+[package]
+name = "clions-gui"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+geometry = { workspace = true }
+clues = { workspace = true }
+shared = { workspace = true }
+wind = { workspace = true }
+sdl3 = { version = "0.23.0", features = ["use-pkg-config"] }
+
