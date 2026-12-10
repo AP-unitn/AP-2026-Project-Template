@@ -3,13 +3,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use chart::{GenError};
-use chart::Chart;
-use messages::messages::info_types::Action;
+use chart::{Chart, GenError};
 use clues::Clue;
 use geometry::{Cell, DefaultMap, Direction, Map, Terrain};
 use islandtrait::island::Island;
 use messages::harness_prelude::Outcome;
+use messages::messages::info_types::Action;
 use rand::{Rng, RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use shared::{IslandId, Params, Round, Seed, ShipId};
