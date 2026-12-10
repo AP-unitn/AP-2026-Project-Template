@@ -1,5 +1,7 @@
 use crate::magi_system::magi::Magi;
 use crate::magi_system::results_personalities::*;
+use geometry::Cell;
+use shared::{IslandId, ShipId};
 
 pub struct Melchior {
     traits: PersonalityTraits,
@@ -73,7 +75,7 @@ impl Magi for Melchior {
 
     fn make_decision(&mut self) -> () {}
 
-    fn evaluate(&mut self) -> &EvaluatedResults {
+    fn evaluate_action_type(&mut self) -> &EvaluatedResults {
         for (action, traits) in &self.action_map.map {
             let mut sum: f64 = 0.0;
             for trait_ in traits.traits.iter() {
@@ -83,5 +85,17 @@ impl Magi for Melchior {
         }
 
         &self.evaluated_results
+    }
+
+    fn evaluate_cell_to_move(&mut self) -> geometry::Cell {
+        return Cell { q: 0, r: 0 };
+    }
+
+    fn evaluate_island_to_moor(&mut self) -> IslandId {
+        return IslandId(0);
+    }
+
+    fn evaluate_ship_to_bombard(&mut self) -> ShipId {
+        return ShipId(0);
     }
 }

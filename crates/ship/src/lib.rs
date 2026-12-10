@@ -2,11 +2,11 @@
 #![deny(clippy::pedantic)]
 #![allow(dead_code)]
 
-mod clions_ship;
-mod decision;
-mod island_visit;
-mod route;
-mod ship_memory;
-mod tracker;
+pub mod clions_ship;
+pub mod decision;
+pub mod island_visit;
+pub mod route;
+pub mod ship_memory;
+pub mod tracker;
 
-mod magi_system;
+pub mod magi_system;
