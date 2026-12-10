@@ -111,34 +111,6 @@ impl ShipState {
 }
 
 impl GameChart {
-    #[must_use]
-    pub fn generate_old(seed: u64, params: &Params) -> Option<Self> {
-        //TODO: change return type to Result<Self, GenErr>
-        if params.archipelago_radius <= params.vision_range {
-            return None;
-        }
-
-        let (base_gen_seed, weather_seed) = derive_seeds(seed);
-
-        for attempt in 0..MAX_GEN_ATTEMPTS {
-            let mut rng = ChaCha8Rng::seed_from_u64(base_gen_seed.wrapping_add(attempt));
-
-            if let Some((map, treasure)) = generate_map(params, &mut rng) {
-                return Some(Self {
-                    map,
-                    treasure,
-                    weather_seed,
-                    params: *params,
-                    ships: ShipState::new_all(),
-                    islands: BTreeMap::new(),
-                    round: Round::default(),
-                });
-            }
-        }
-
-        None
-    }
-
     fn ship_state(&self, ship: ShipId) -> Option<&ShipState> {
         self.ships.get(usize::from(ship.0))
     }
@@ -162,8 +134,31 @@ type ValidatedAction = MyValidatedAction; //TODO: move inside GameChart
 //TODO: add Chart trait to this block
 #[allow(unused)]
 impl GameChart {
+    #[must_use]
     fn generate(seed: Seed, params: &Params) -> Result<Self, GenError> {
-        todo!()
+        if params.archipelago_radius <= params.vision_range {
+            return Err(GenError::VisionRangeTooHigh);
+        }
+
+        let (base_gen_seed, weather_seed) = derive_seeds(seed);
+
+        for attempt in 0..MAX_GEN_ATTEMPTS {
+            let mut rng = ChaCha8Rng::seed_from_u64(base_gen_seed.wrapping_add(attempt));
+
+            if let Some((map, treasure)) = generate_map(params, &mut rng) {
+                return Ok(Self {
+                    map,
+                    treasure,
+                    weather_seed,
+                    params: *params,
+                    ships: ShipState::new_all(),
+                    islands: BTreeMap::new(),
+                    round: Round::default(),
+                });
+            }
+        }
+
+        Err(GenError::Unsolvable)
     }
 
     fn validate(&self, ship: ShipId, action: &Action) -> Result<ValidatedAction, Rejection> {
