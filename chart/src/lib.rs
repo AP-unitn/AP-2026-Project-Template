@@ -3,12 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use chart::Chart; //TODO: keep an eye on when it will be implemented.
-use chart::GenError;
+use chart::{GenError};
+use chart::Chart;
+use messages::messages::info_types::Action;
 use clues::Clue;
 use geometry::{Cell, DefaultMap, Direction, Map, Terrain};
 use islandtrait::island::Island;
-use messages::messages::info_types::{Action, Outcome};
+use messages::harness_prelude::Outcome;
 use rand::{Rng, RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use shared::{IslandId, Params, Round, Seed, ShipId};
@@ -79,16 +80,16 @@ impl GameChart {
     }
 }
 
-struct MyValidatedAction {
+#[derive(Debug)]
+pub struct MyValidatedAction {
     action: Action,
     ship_id: ShipId,
 }
 
-type ValidatedAction = MyValidatedAction; //TODO: move inside GameChart 
-
-//TODO: add Chart trait to this block
 #[allow(unused)]
-impl GameChart {
+impl Chart for GameChart {
+    type ValidatedAction = MyValidatedAction;
+
     fn generate(seed: Seed, params: &Params) -> Result<Self, GenError> {
         if params.archipelago_radius <= params.vision_range {
             return Err(GenError::VisionRangeTooHigh);
@@ -115,11 +116,11 @@ impl GameChart {
         Err(GenError::Unsolvable)
     }
 
-    fn validate(&self, ship: ShipId, action: &Action) -> Result<ValidatedAction, Rejection> {
+    fn validate(&self, ship: ShipId, action: &Action) -> Result<MyValidatedAction, Rejection> {
         todo!()
     }
 
-    fn apply(&mut self, action: ValidatedAction) {
+    fn apply(&mut self, action: MyValidatedAction) {
         todo!()
     }
 
