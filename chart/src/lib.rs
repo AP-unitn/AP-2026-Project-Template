@@ -1,8 +1,9 @@
 #![deny(unsafe_code)]
 #![deny(clippy::pedantic)]
 
-use chart::{Chart, GenError};
+use crate::state::ShipState;
 use ::clues::Clue;
+use conformance::{Chart, GenError};
 use geometry::{Cell, DefaultMap, Map};
 use islandtrait::island::Island;
 use messages::harness_prelude::Outcome;
@@ -10,11 +11,10 @@ use messages::messages::info_types::Action;
 use shared::{IslandId, Params, Round, Seed, ShipId};
 use std::collections::BTreeMap;
 use views::{Rejection, Report, ShipView, SpectatorView};
-use crate::state::ShipState;
 
+mod clues;
 mod generation;
 mod state;
-mod clues;
 
 pub struct GameChart {
     map: DefaultMap,
