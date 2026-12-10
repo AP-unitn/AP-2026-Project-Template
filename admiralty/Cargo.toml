@@ -8,6 +8,8 @@ version.workspace = true
 common.workspace = true
 # Logging facade (Protocol §14); the binary that runs the game picks the logger
 log.workspace = true
+# Channels between threads, no async (WG choice, Protocol §16)
+crossbeam-channel.workspace = true
 
 [dev-dependencies]
 # Property tests: random hostile games must never break the engine
