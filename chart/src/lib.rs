@@ -3,8 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use chart::Chart; //TODO: keep an eye on when it will be implemented.
 use chart::GenError;
-// use chart::Chart; //TODO: keep an eye on when it will be implemented.
 use clues::Clue;
 use geometry::{Cell, DefaultMap, Direction, Map, Terrain};
 use islandtrait::island::Island;
@@ -89,7 +89,6 @@ type ValidatedAction = MyValidatedAction; //TODO: move inside GameChart
 //TODO: add Chart trait to this block
 #[allow(unused)]
 impl GameChart {
-    #[must_use]
     fn generate(seed: Seed, params: &Params) -> Result<Self, GenError> {
         if params.archipelago_radius <= params.vision_range {
             return Err(GenError::VisionRangeTooHigh);
@@ -141,7 +140,7 @@ impl GameChart {
     }
 
     fn params(&self) -> Params {
-        todo!()
+        self.params
     }
 
     fn map(&self) -> &impl Map {
@@ -153,11 +152,11 @@ impl GameChart {
     }
 
     fn round(&self) -> Round {
-        todo!()
+        self.round
     }
 
     fn is_sunken(&self, ship_id: ShipId) -> bool {
-        todo!()
+        self.ship_state(ship_id).unwrap().is_sunk()
     }
 
     fn learn(&mut self, to: ShipId, clues: &[Clue]) {
