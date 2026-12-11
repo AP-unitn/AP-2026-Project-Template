@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-geometry = {workspace = true}
-clues = {workspace = true}
-shared= {workspace = true}
-wind = {workspace = true}
+geometry = { workspace = true }
+clues = { workspace = true }
+shared = { workspace = true }
+wind = { workspace = true }

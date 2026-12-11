@@ -19,7 +19,7 @@ const DIRECTIONS: [Direction; 6] = [
 const MAX_WAIT: u32 = 60;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub(crate) struct Route {
+pub struct Route {
     step_one: Decision,
     target: Cell,
     rounds: u32,

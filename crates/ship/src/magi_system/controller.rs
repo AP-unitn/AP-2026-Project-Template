@@ -4,10 +4,10 @@ use crate::magi_system::casper::Casper;
 use crate::magi_system::magi::Magi;
 use crate::magi_system::melchior::Melchior;
 
+use crate::magi_system::results_personalities::*;
+
 use geometry::Cell;
 use shared::{IslandId, ShipId};
-
-use crate::magi_system::results_personalities::*;
 
 pub struct Controller {
     mel: Melchior,

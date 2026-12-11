@@ -8,5 +8,5 @@ geometry = { workspace = true }
 clues = { workspace = true }
 shared = { workspace = true }
 wind = { workspace = true }
+clions-ship = { path = "../ship" }
 sdl3 = { version = "0.23.0", features = ["use-pkg-config"] }
-
