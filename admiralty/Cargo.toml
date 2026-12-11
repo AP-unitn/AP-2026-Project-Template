@@ -4,10 +4,10 @@ edition.workspace = true
 version.workspace = true
 
 [dependencies]
-# The Working Group's common code (shared types, geometry, clues)
+# The Working Group's common code (shared types, geometry, clues, messages, views, shiptrait)
 common.workspace = true
-# Logging facade (Protocol §14); the binary that runs the game picks the logger
-log.workspace = true
+# The WG logging crate: the root `common` crate does not re-export it
+logging.workspace = true
 # Channels between threads, no async (WG choice, Protocol §16)
 crossbeam-channel.workspace = true
 
