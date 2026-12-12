@@ -25,9 +25,9 @@
 //! - **One Clue per visit**: after a Clue the Ship gets
 //!   [`IslandResponse::Refused`] until it leaves and comes back; after the
 //!   original it gets [`IslandResponse::NothingMore`].
-//! - **Repairs for faithful customers**: [`REPAIR_POINTS`] hull point at
-//!   every mooring for Ships with at least [`REPAIR_VISITS`] visits;
-//!   the others are refused.
+//! - **Repairs for faithful customers**: [`REPAIR_POINTS`] hull point once
+//!   per visit for Ships with at least [`REPAIR_VISITS`] visits; the others,
+//!   and a second request in the same visit, are refused.
 //! - **History for devoted customers**: Ships with at least
 //!   [`HISTORY_VISITS`] visits see every visit of their rivals; the others are
 //!   refused. Every disclosed visit is true.
@@ -37,8 +37,7 @@
 //! `START_LEVEL × ROUNDS_PER_LEVEL` rounds after its first visit. Every
 //! weakened Clue has the variant of the original and holds on every cell of
 //! the archipelago where the original holds. All randomness comes from
-//! [`IslandInit::seed`] and all state is in `BTreeMap`/`BTreeSet`, so the
-//! same calls always give the same answers. No method panics.
+//! [`IslandInit::seed`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -144,6 +143,8 @@ struct Visitor {
     waiting: Option<u32>,
     /// A Clue was already handed over in the current visit.
     served_this_visit: bool,
+    /// The hull was already repaired in the current visit.
+    repaired_this_visit: bool,
     /// The Ship holds the original Clue.
     full: bool,
     /// First round in which the Ship may moor again.
@@ -245,15 +246,18 @@ impl Island for Pu {
             visits: Vec::new(),
             waiting: None,
             served_this_visit: false,
+            repaired_this_visit: false,
             full: false,
             back_from: round,
         });
         v.visits.push(round);
         v.waiting = None;
         v.served_this_visit = false;
+        v.repaired_this_visit = false;
     }
 
-    // Read-only: the pause was drawn when the Ship left, so no randomness here.
+    /*Read-only: the pause was drawn when the Ship left, so no
+    randomness here. A Ship already moored is always accepted.*/
     fn can_moor(&self, ship: ShipId) -> MoorResponse {
         if self.moored.contains(&ship) {
             return MoorResponse::Accepted;
@@ -284,6 +288,11 @@ impl Island for Pu {
         }
     }
 
+    /*No wait yet => one is drawn from the mood of this round (`Wait(n)`);
+    still waiting => the rounds left, which only `round_advance` lowers, so an
+    announced wait never changes; wait over => the Clue for the
+    level of this round. One Clue per visit: then `Refused` until the Ship
+    leaves and comes back.*/
     fn ask_clue(&mut self, ship: ShipId) -> IslandResponse {
         if !self.moored.contains(&ship) {
             return IslandResponse::Refused;
@@ -322,6 +331,7 @@ impl Island for Pu {
         }
     }
 
+    // `None` when not moored or nothing asked; `Some(0)`: ask now.
     fn remaining_wait(&self, ship: ShipId) -> Option<u32> {
         if !self.moored.contains(&ship) {
             return None;
@@ -346,15 +356,22 @@ impl Island for Pu {
         self.mood = self.rng.mood();
     }
 
+    /*Once per visit. The flag gives the same result
+    with both Charts: without it a faithful Ship that stays moored would be
+    repaired every round.*/
     fn repair_hull(&mut self, ship: ShipId) -> RepairHullResponse {
-        if self.moored.contains(&ship) && self.visits(ship) >= REPAIR_VISITS {
-            OptionalServiceResponse::Accepted(REPAIR_POINTS)
-        } else {
-            OptionalServiceResponse::Refused
+        let faithful = self.visits(ship) >= REPAIR_VISITS;
+        match self.ships.get_mut(&ship) {
+            Some(v) if faithful && !v.repaired_this_visit && self.moored.contains(&ship) => {
+                v.repaired_this_visit = true;
+                OptionalServiceResponse::Accepted(REPAIR_POINTS)
+            }
+            _ => OptionalServiceResponse::Refused,
         }
     }
 
-    // Only true visits, in ascending order, never the requester's own.
+    /*Only true visits, in ascending order (rounds only grow), never the
+    requester's own; Ships that never moored have no entry (WG contract).*/
     fn ask_history(&mut self, requester: ShipId) -> HistoryResponse {
         if self.visits(requester) < HISTORY_VISITS {
             return OptionalServiceResponse::Refused;

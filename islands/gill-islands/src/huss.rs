@@ -36,8 +36,7 @@
 //! Every Ship that keeps coming back and waits as asked gets
 //! the original Clue after `START_LEVEL + 1` dossiers. Every weakened Clue has
 //! the variant of the original and holds on every cell of the archipelago
-//! where the original holds. All state is in `BTreeMap`/`BTreeSet`. No method
-//! panics.
+//! where the original holds.
 
 use std::collections::{BTreeMap, BTreeSet};
 
