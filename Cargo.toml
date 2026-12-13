@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 # Each member adds their own crate here in the PR that opens it:
-# "cartographer", "islands/*" (from the first Island on).
-members = ["chart", "ship", "harness", "admiralty"]
+# "admiralty", "cartographer", "islands/*" (from the first Island on).
+members = ["chart", "ship", "harness", "admiralty", "islands/gill-islands"]
 
 [workspace.package]
 edition = "2024"
