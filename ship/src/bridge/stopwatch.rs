@@ -71,7 +71,7 @@ mod tests {
     /// The only sleep of these tests: long enough for the clock to move, too short to matter.
     const TINY_SLEEP: Duration = Duration::from_millis(2);
     /// Far less than the unlimited budget, far more than any test takes.
-    const AGES: Duration = Duration::from_secs(100 * 365 * 24 * 60 * 60);
+    const AGES: Duration = Duration::from_secs(1_000_000_000);
 
     /// The share of the deadline the ship uses, as `sail` passes it.
     fn budget_percent() -> u32 {
