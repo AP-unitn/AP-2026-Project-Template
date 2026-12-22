@@ -1,0 +1,4 @@
+[toolchain]
+channel = "stable" # or pin a specific version like "1.95.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
