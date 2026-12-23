@@ -7,11 +7,30 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use admiralty::protocol::{Outcome, StartError};
 use common::conformance::GenError;
+use common::messages::harness_prelude::Action;
 use common::shared::{ShipId, TurnMode};
 use harness::cli::Config;
 use harness::{GameChart, ReplayCheck, check_replay, run_game};
 
-use support::{config, holders, watched};
+use support::{ciurma, config, flooding, holders, panicking, silent, watched};
+
+#[test]
+fn hostile_ships_cannot_stop_the_game() {
+    for mode in [TurnMode::Simultaneous, TurnMode::Sequential] {
+        let mut ships = vec![panicking(), silent(), flooding()];
+        ships.extend(ciurma().into_iter().skip(3));
+        // a 40 ms deadline: the silent Ship must be cut off every round
+        let report = run_game::<GameChart>(&config(15, 40, mode), ships).expect("generates");
+        assert!(report.outcome.is_some(), "every game ends with an outcome");
+        assert_eq!(report.replay, ReplayCheck::Matches);
+        // the panicking and the silent Ship (ids 0 and 1) hold in every round
+        for round in &report.record.rounds {
+            for applied in round.applied.iter().filter(|a| a.ship.0 < 2) {
+                assert_eq!(applied.action, Action::Hold);
+            }
+        }
+    }
+}
 
 #[test]
 fn holders_reach_the_round_cap_in_both_modes() {
