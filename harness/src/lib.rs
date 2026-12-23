@@ -5,6 +5,9 @@ use std::io::Write;
 
 pub mod cli;
 pub mod fleet;
+pub mod summary;
+
+use summary::Summary;
 
 use admiralty::CartographerMain;
 use admiralty::ShipMain;
@@ -158,7 +161,11 @@ where
             return exit::START_FAILED;
         }
     };
-    let _ = writeln!(out, "{:?}", report.outcome);
+    let summary = Summary {
+        rounds: report.rounds,
+        outcome: report.outcome,
+    };
+    let _ = writeln!(out, "{summary}");
     // the summary is printed even when the record cannot be written
     let mut code = exit::OK;
     if let Some(path) = &config.record

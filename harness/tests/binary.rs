@@ -47,7 +47,7 @@ fn a_world_that_cannot_be_generated_is_reported() {
 fn a_game_prints_its_outcome() {
     let (code, out, err) = execute(&["--rounds", "3", "--deadline", "100", "--seed", "7"]);
     assert_eq!(code, exit::OK, "stderr: {err}");
-    assert!(out.starts_with("Some(RoundCap"), "stdout: {out}");
+    assert!(out.starts_with("rounds played: 3\nround cap reached"), "stdout: {out}");
 }
 
 fn temp_path(name: &str) -> std::path::PathBuf {
@@ -86,6 +86,6 @@ fn a_record_that_cannot_be_written_still_prints_the_outcome() {
     let (code, out, err) = execute(&["--rounds", "1", "--record", &text]);
     let _ = std::fs::remove_dir(&dir);
     assert_eq!(code, exit::RECORD_FAILED);
-    assert!(out.starts_with("Some(RoundCap"), "stdout: {out}");
+    assert!(out.starts_with("rounds played: 1"), "stdout: {out}");
     assert!(err.contains("cannot write the record"), "stderr: {err}");
 }
