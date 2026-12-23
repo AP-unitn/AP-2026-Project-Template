@@ -12,10 +12,8 @@ use common::shared::Round;
 
 use crate::cli::Config;
 
-/// The Chart the harness plays on.
-///
-/// Uses the basic roster for now: the group's Islands are not on `main` yet.
-pub type GameChart = rustdoit_chart::Chart<rustdoit_chart::BasicRoster>;
+/// The Chart the harness plays on: our Chart, with the group's Islands.
+pub type GameChart = rustdoit_chart::Chart<rustdoit_chart::GroupRoster>;
 
 /// Everything one finished game leaves behind.
 #[derive(Clone, PartialEq, Eq, Debug)]
