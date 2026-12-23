@@ -20,6 +20,7 @@ cargo run -p rustdoit-harness -- --seed 7 --record game.txt --verify-replay
 | `--islands <n>` | number of Islands, hence of Clues | 8 |
 | `--record <path>` | write the game record (it holds the seed) | none |
 | `--verify-replay` | replay the record on a fresh Chart and compare | off |
+| `--watch` | show the game in the Cartographer | off |
 | `--help` | print the usage | |
 
 ## Exit codes
@@ -34,16 +35,18 @@ cargo run -p rustdoit-harness -- --seed 7 --record game.txt --verify-replay
 
 Logs are JSON on stderr, filtered by `RUST_LOG` (default `error`).
 
-## Not yet available
+## Watching a game
 
-- `--watch` (the Cartographer): the Cartographer on `main` at the time of this
-  work does not match the Admiralty's channel types. It will be added once the
-  new Cartographer is on `main`.
+`--watch` shows the game in the Cartographer. Type `help` on stdin for its
+commands. The game does not wait for the viewer: if stdin closes or you type
+`quit`, the game runs on without it. After the game ends, the binary waits up to
+five seconds for the Cartographer to finish drawing.
 
 ## Layout
 
 - `src/cli.rs`: command line parsing (no I/O).
 - `src/fleet.rs`: Ship slots and the `HoldShip` stub.
 - `src/summary.rs`: the end-of-game text.
+- `src/watch.rs`: the Cartographer for `--watch`.
 - `src/lib.rs`: `run_game`, the replay check and `execute`.
 - `tests/`: the command line, whole games (including hostile Ships), and the binary's output.

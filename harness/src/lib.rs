@@ -6,6 +6,7 @@ use std::io::Write;
 pub mod cli;
 pub mod fleet;
 pub mod summary;
+pub mod watch;
 
 use summary::Summary;
 
@@ -85,7 +86,7 @@ pub fn run_game_with<C: Chart>(
     ships: Vec<ShipMain<WelcomeMap>>,
     cartographer: Option<CartographerMain>,
 ) -> Result<GameReport, StartError> {
-    // drop immediately if unused, otherwise admiralty::play holds the channel open and logs drops
+    // an unused slot is dropped now: otherwise `play` keeps the channel open and logs drops
     let cartographer = cartographer.unwrap_or_else(|| Box::new(drop));
     let engine = admiralty::play::<C>(config.seed, &config.params, config.mode, ships, Some(cartographer))?;
     let record = engine.record().clone();
@@ -127,9 +128,9 @@ pub fn first_divergence(a: &[Vec<Report>], b: &[Vec<Report>]) -> Option<usize> {
     common.or_else(|| (a.len() != b.len()).then(|| a.len().min(b.len())))
 }
 
-/// The whole binary, testable: parses `args`, plays one game with the Ships
-/// from `ships` (called only for a valid command line), writes the outcome to
-/// `out` and every error to `err`. Returns the process exit code from [`exit`].
+/// The whole binary, so it can be tested. Parses `args`, plays one game and
+/// writes the output to `out` and the errors to `err`. `ships` is only called
+/// for a valid command line. Returns an exit code from [`exit`].
 pub fn execute<C, I, S, O, E>(
     args: I,
     ships: impl FnOnce() -> Vec<ShipMain<WelcomeMap>>,
@@ -154,13 +155,27 @@ where
             return exit::BAD_COMMAND_LINE;
         }
     };
-    let report = match run_game::<C>(&config, ships()) {
+    let (cartographer, done) = if config.watch {
+        match watch::cartographer::<C>(&config) {
+            Ok(w) => (Some(w.main), Some(w.done)),
+            Err(e) => {
+                let _ = writeln!(err, "error: {e}");
+                return exit::START_FAILED;
+            }
+        }
+    } else {
+        (None, None)
+    };
+    let report = match run_game_with::<C>(&config, ships(), cartographer) {
         Ok(report) => report,
         Err(e) => {
             let _ = writeln!(err, "error: {e}");
             return exit::START_FAILED;
         }
     };
+    if let Some(done) = &done {
+        watch::Watcher::wait(done);
+    }
     let summary = Summary {
         rounds: report.rounds,
         outcome: report.outcome,

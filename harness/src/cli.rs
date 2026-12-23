@@ -20,6 +20,7 @@ usage: rustdoit-harness [options]
 --islands <n>     number of Islands, hence of Clues (default 8)
 --record <path>   write the game record there (it holds the seed)
 --verify-replay   replay the game on a fresh Chart and compare the reports
+--watch           show the game in the Cartographer (commands on stdin, `help` lists them)
 --help            print this message";
 
 /// The settings of one game. Its defaults are the WG defaults of [`Params`].
@@ -35,6 +36,8 @@ pub struct Config {
     pub verify_replay: bool,
     /// Where to write the game record, if anywhere.
     pub record: Option<PathBuf>,
+    /// Whether to show the game in the Cartographer.
+    pub watch: bool,
 }
 
 impl Default for Config {
@@ -45,6 +48,7 @@ impl Default for Config {
             params: Params::default(),
             verify_replay: false,
             record: None,
+            watch: false,
         }
     }
 }
@@ -90,7 +94,7 @@ impl fmt::Display for CliError {
 impl std::error::Error for CliError {}
 
 // (option, takes a value)
-const FLAGS: [(&str, bool); 8] = [
+const FLAGS: [(&str, bool); 9] = [
     ("--seed", true),
     ("--mode", true),
     ("--rounds", true),
@@ -99,13 +103,13 @@ const FLAGS: [(&str, bool); 8] = [
     ("--islands", true),
     ("--record", true),
     ("--verify-replay", false),
+    ("--watch", false),
 ];
 
 /// Parses the arguments after the program name.
 ///
-/// `--help` (or `-h`) anywhere on the line wins over every other argument,
-/// even a bad one. Without it, the line is read left to right and the first
-/// problem is returned.
+/// `--help` or `-h` anywhere wins over every other argument, even a bad one.
+/// Otherwise the line is read left to right and stops at the first problem.
 ///
 /// # Errors
 /// Returns the first [`CliError`] found: an unknown option, a missing or
@@ -131,7 +135,10 @@ where
         }
         seen.push(flag);
         if !takes_value {
-            config.verify_replay = true;
+            match flag {
+                "--watch" => config.watch = true,
+                _ => config.verify_replay = true,
+            }
             continue;
         }
         let value = it.next().ok_or(CliError::MissingValue(flag))?;
