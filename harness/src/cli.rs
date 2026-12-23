@@ -1,9 +1,23 @@
-//! Game configuration: what a game is played with, and its defaults.
+//! Game configuration and the command line that sets it. Parsing does no I/O.
+
+use std::fmt;
 
 use common::shared::{Params, Seed, TurnMode};
 
 /// The default game seed: the ASCII bytes of "RustDoIt", fixed so bare runs are reproducible.
 pub const DEFAULT_SEED: Seed = 0x5275_7374_446F_4974;
+
+/// The help text, printed for `--help` and after a bad command line.
+pub const USAGE: &str = "\
+usage: rustdoit-harness [options]
+
+--seed <n>        game seed, decimal or 0x-hex (default 0x52757374446F4974, \"RustDoIt\")
+--mode <m>        sequential | simultaneous (default simultaneous)
+--rounds <n>      round cap (default 200)
+--deadline <ms>   round deadline in milliseconds (default 500)
+--radius <n>      archipelago radius (default 12)
+--islands <n>     number of Islands, hence of Clues (default 8)
+--help            print this message";
 
 /// The settings of one game. Its defaults are the WG defaults of [`Params`].
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -23,5 +37,112 @@ impl Default for Config {
             mode: TurnMode::Simultaneous,
             params: Params::default(),
         }
+    }
+}
+
+/// What the command line asks for.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Command {
+    /// Play one game with this configuration.
+    Run(Config),
+    /// Print [`USAGE`] and stop.
+    Help,
+}
+
+/// Why a command line was rejected.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum CliError {
+    /// An argument that is not a known option.
+    UnknownFlag(String),
+    /// An option at the end of the line, without its value.
+    MissingValue(&'static str),
+    /// A value that the option does not accept.
+    BadValue {
+        /// The option.
+        flag: &'static str,
+        /// The rejected value.
+        value: String,
+    },
+    /// An option given twice.
+    DuplicateFlag(&'static str),
+}
+
+impl fmt::Display for CliError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CliError::UnknownFlag(flag) => write!(f, "unknown option `{flag}`"),
+            CliError::MissingValue(flag) => write!(f, "`{flag}` needs a value"),
+            CliError::BadValue { flag, value } => write!(f, "invalid value `{value}` for `{flag}`"),
+            CliError::DuplicateFlag(flag) => write!(f, "`{flag}` given twice"),
+        }
+    }
+}
+
+impl std::error::Error for CliError {}
+
+// every option takes a value
+const FLAGS: [&str; 6] = ["--seed", "--mode", "--rounds", "--deadline", "--radius", "--islands"];
+
+/// Parses the arguments after the program name.
+///
+/// `--help` (or `-h`) anywhere on the line wins over every other argument,
+/// even a bad one. Without it, the line is read left to right and the first
+/// problem is returned.
+///
+/// # Errors
+/// Returns the first [`CliError`] found: an unknown option, a missing or
+/// invalid value, or an option given twice.
+pub fn parse<I, S>(args: I) -> Result<Command, CliError>
+where
+    I: IntoIterator<Item = S>,
+    S: Into<String>,
+{
+    let args: Vec<String> = args.into_iter().map(Into::into).collect();
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        return Ok(Command::Help);
+    }
+    let mut config = Config::default();
+    let mut seen: Vec<&'static str> = Vec::new();
+    let mut it = args.into_iter();
+    while let Some(arg) = it.next() {
+        let Some(flag) = FLAGS.into_iter().find(|name| *name == arg) else {
+            return Err(CliError::UnknownFlag(arg));
+        };
+        if seen.contains(&flag) {
+            return Err(CliError::DuplicateFlag(flag));
+        }
+        seen.push(flag);
+        let value = it.next().ok_or(CliError::MissingValue(flag))?;
+        let bad = || CliError::BadValue {
+            flag,
+            value: value.clone(),
+        };
+        match flag {
+            "--seed" => config.seed = parse_seed(&value).ok_or_else(bad)?,
+            "--mode" => config.mode = parse_mode(&value).ok_or_else(bad)?,
+            "--rounds" => config.params.round_cap = value.parse().map_err(|_| bad())?,
+            "--deadline" => config.params.round_deadline_ms = value.parse().map_err(|_| bad())?,
+            "--radius" => config.params.archipelago_radius = value.parse().map_err(|_| bad())?,
+            // "--islands": the only name left in FLAGS
+            _ => config.params.island_count = value.parse().map_err(|_| bad())?,
+        }
+    }
+    Ok(Command::Run(config))
+}
+
+// decimal, or hexadecimal with a 0x prefix; underscores are ignored
+fn parse_seed(text: &str) -> Option<Seed> {
+    let clean: String = text.chars().filter(|c| *c != '_').collect();
+    match clean.strip_prefix("0x").or_else(|| clean.strip_prefix("0X")) {
+        Some(hex) => Seed::from_str_radix(hex, 16).ok(),
+        None => clean.parse().ok(),
+    }
+}
+
+fn parse_mode(text: &str) -> Option<TurnMode> {
+    match text.to_ascii_lowercase().as_str() {
+        "sequential" => Some(TurnMode::Sequential),
+        "simultaneous" => Some(TurnMode::Simultaneous),
+        _ => None,
     }
 }
