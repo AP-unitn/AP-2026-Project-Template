@@ -11,10 +11,11 @@ use common::shared::{ShipId, TurnMode};
 use harness::cli::Config;
 use harness::fleet::hold;
 
-/// A short game: at most `rounds` rounds, each of at most `deadline_ms`.
+/// A short game, replayed afterwards: at most `rounds` rounds, each of at most `deadline_ms`.
 pub fn config(rounds: u32, deadline_ms: u32, mode: TurnMode) -> Config {
     let mut c = Config {
         mode,
+        verify_replay: true,
         ..Config::default()
     };
     c.params.round_cap = rounds;

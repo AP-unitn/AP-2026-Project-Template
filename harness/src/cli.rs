@@ -17,6 +17,7 @@ usage: rustdoit-harness [options]
 --deadline <ms>   round deadline in milliseconds (default 500)
 --radius <n>      archipelago radius (default 12)
 --islands <n>     number of Islands, hence of Clues (default 8)
+--verify-replay   replay the game on a fresh Chart and compare the reports
 --help            print this message";
 
 /// The settings of one game. Its defaults are the WG defaults of [`Params`].
@@ -28,6 +29,8 @@ pub struct Config {
     pub mode: TurnMode,
     /// The size and length of the game.
     pub params: Params,
+    /// Whether to replay the finished game from its record and compare.
+    pub verify_replay: bool,
 }
 
 impl Default for Config {
@@ -36,6 +39,7 @@ impl Default for Config {
             seed: DEFAULT_SEED,
             mode: TurnMode::Simultaneous,
             params: Params::default(),
+            verify_replay: false,
         }
     }
 }
@@ -80,8 +84,16 @@ impl fmt::Display for CliError {
 
 impl std::error::Error for CliError {}
 
-// every option takes a value
-const FLAGS: [&str; 6] = ["--seed", "--mode", "--rounds", "--deadline", "--radius", "--islands"];
+// (option, takes a value)
+const FLAGS: [(&str, bool); 7] = [
+    ("--seed", true),
+    ("--mode", true),
+    ("--rounds", true),
+    ("--deadline", true),
+    ("--radius", true),
+    ("--islands", true),
+    ("--verify-replay", false),
+];
 
 /// Parses the arguments after the program name.
 ///
@@ -105,13 +117,17 @@ where
     let mut seen: Vec<&'static str> = Vec::new();
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
-        let Some(flag) = FLAGS.into_iter().find(|name| *name == arg) else {
+        let Some(&(flag, takes_value)) = FLAGS.iter().find(|(name, _)| *name == arg) else {
             return Err(CliError::UnknownFlag(arg));
         };
         if seen.contains(&flag) {
             return Err(CliError::DuplicateFlag(flag));
         }
         seen.push(flag);
+        if !takes_value {
+            config.verify_replay = true;
+            continue;
+        }
         let value = it.next().ok_or(CliError::MissingValue(flag))?;
         let bad = || CliError::BadValue {
             flag,
@@ -123,8 +139,9 @@ where
             "--rounds" => config.params.round_cap = value.parse().map_err(|_| bad())?,
             "--deadline" => config.params.round_deadline_ms = value.parse().map_err(|_| bad())?,
             "--radius" => config.params.archipelago_radius = value.parse().map_err(|_| bad())?,
-            // "--islands": the only name left in FLAGS
-            _ => config.params.island_count = value.parse().map_err(|_| bad())?,
+            "--islands" => config.params.island_count = value.parse().map_err(|_| bad())?,
+            // "--verify-replay" takes no value and was handled above
+            _ => {}
         }
     }
     Ok(Command::Run(config))

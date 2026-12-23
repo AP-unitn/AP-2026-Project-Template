@@ -8,8 +8,8 @@ pub mod fleet;
 
 use admiralty::CartographerMain;
 use admiralty::ShipMain;
-use admiralty::protocol::{Chart, Outcome, Report, StartError, WelcomeMap};
-use admiralty::record::GameRecord;
+use admiralty::protocol::{Chart, GenError, Outcome, Report, StartError, WelcomeMap};
+use admiralty::record::{GameRecord, replay};
 use common::shared::Round;
 
 use crate::cli::{Command, Config, USAGE};
@@ -22,6 +22,24 @@ pub mod exit {
     pub const START_FAILED: u8 = 1;
     /// The command line was invalid; nothing was played.
     pub const BAD_COMMAND_LINE: u8 = 2;
+    /// The replay did not match the game, or the world could not be regenerated for it.
+    pub const REPLAY_DIVERGED: u8 = 3;
+}
+
+/// What the replay of a game found.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum ReplayCheck {
+    /// No replay was asked for (`--verify-replay` not given).
+    Skipped,
+    /// The replay produced the same reports as the game.
+    Matches,
+    /// The replay differs from the game, first at this round index.
+    Diverged {
+        /// The index in the history of the first differing round.
+        round: usize,
+    },
+    /// The world of the record could not be generated again.
+    Failed(GenError),
 }
 
 /// The Chart the harness plays on: our Chart, with the group's Islands.
@@ -38,6 +56,8 @@ pub struct GameReport {
     pub record: GameRecord,
     /// The reports sent to the Ships, round by round.
     pub history: Vec<Vec<Report>>,
+    /// The result of the replay, if one was asked for.
+    pub replay: ReplayCheck,
 }
 
 /// Runs one game without a Cartographer.
@@ -65,13 +85,41 @@ pub fn run_game_with<C: Chart>(
     let engine = admiralty::play::<C>(config.seed, &config.params, config.mode, ships, Some(cartographer))?;
     let record = engine.record().clone();
     let history = engine.history().to_vec();
+    let replay = if config.verify_replay {
+        check_replay::<C>(&record, &history)
+    } else {
+        ReplayCheck::Skipped
+    };
     let rounds: Round = record.rounds.last().map_or(0, |r| r.round);
     Ok(GameReport {
         rounds,
         outcome: engine.chart().outcome(),
         record,
         history,
+        replay,
     })
+}
+
+/// Replays `record` on a fresh Chart and compares the reports with `history`.
+///
+/// Never panics: a record whose world cannot be generated is `Failed`.
+#[must_use]
+pub fn check_replay<C: Chart>(record: &GameRecord, history: &[Vec<Report>]) -> ReplayCheck {
+    match replay::<C>(record) {
+        Ok(replayed) => match first_divergence(history, &replayed) {
+            None => ReplayCheck::Matches,
+            Some(round) => ReplayCheck::Diverged { round },
+        },
+        Err(e) => ReplayCheck::Failed(e),
+    }
+}
+
+/// The index of the first round where `a` and `b` differ, or where one of them ends first.
+/// `None` when they are equal.
+#[must_use]
+pub fn first_divergence(a: &[Vec<Report>], b: &[Vec<Report>]) -> Option<usize> {
+    let common = a.iter().zip(b).position(|(x, y)| x != y);
+    common.or_else(|| (a.len() != b.len()).then(|| a.len().min(b.len())))
 }
 
 /// The whole binary, testable: parses `args`, plays one game with the Ships
@@ -101,14 +149,27 @@ where
             return exit::BAD_COMMAND_LINE;
         }
     };
-    match run_game::<C>(&config, ships()) {
-        Ok(report) => {
-            let _ = writeln!(out, "{:?}", report.outcome);
-            exit::OK
-        }
+    let report = match run_game::<C>(&config, ships()) {
+        Ok(report) => report,
         Err(e) => {
             let _ = writeln!(err, "error: {e}");
-            exit::START_FAILED
+            return exit::START_FAILED;
+        }
+    };
+    let _ = writeln!(out, "{:?}", report.outcome);
+    match report.replay {
+        ReplayCheck::Skipped => exit::OK,
+        ReplayCheck::Matches => {
+            let _ = writeln!(out, "replay: matches");
+            exit::OK
+        }
+        ReplayCheck::Diverged { round } => {
+            let _ = writeln!(err, "replay: diverges at round index {round}");
+            exit::REPLAY_DIVERGED
+        }
+        ReplayCheck::Failed(e) => {
+            let _ = writeln!(err, "replay: cannot regenerate the world: {e}");
+            exit::REPLAY_DIVERGED
         }
     }
 }

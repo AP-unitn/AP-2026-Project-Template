@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use admiralty::protocol::{Outcome, StartError};
 use common::conformance::GenError;
 use common::shared::{ShipId, TurnMode};
-use harness::GameChart;
-use harness::run_game;
+use harness::cli::Config;
+use harness::{GameChart, ReplayCheck, check_replay, run_game};
 
 use support::{config, holders, watched};
 
@@ -24,7 +24,35 @@ fn holders_reach_the_round_cap_in_both_modes() {
         assert!(ranking.iter().all(|s| s.sunk_round.is_none() && s.full_clues == 0));
         assert_eq!(report.record.rounds.len(), 5);
         assert!(report.record.rounds.iter().all(|r| r.mode == mode));
+        assert_eq!(report.replay, ReplayCheck::Matches);
     }
+}
+
+#[test]
+fn a_game_is_not_replayed_unless_asked() {
+    let config = Config {
+        verify_replay: false,
+        ..config(3, 200, TurnMode::Simultaneous)
+    };
+    let report = run_game::<GameChart>(&config, holders()).expect("generates");
+    assert_eq!(report.replay, ReplayCheck::Skipped);
+}
+
+#[test]
+fn a_tampered_history_is_caught_by_the_replay() {
+    let report = run_game::<GameChart>(&config(3, 100, TurnMode::Simultaneous), holders()).expect("generates");
+    let mut history = report.history.clone();
+    history.push(Vec::new());
+    assert_eq!(
+        check_replay::<GameChart>(&report.record, &history),
+        ReplayCheck::Diverged { round: 3 }
+    );
+    let mut record = report.record.clone();
+    record.params.archipelago_radius = 0;
+    assert!(matches!(
+        check_replay::<GameChart>(&record, &report.history),
+        ReplayCheck::Failed(_)
+    ));
 }
 
 #[test]
