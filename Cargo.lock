@@ -534,15 +534,13 @@ dependencies = [
 [[package]]
 name = "rustdoit-harness"
 version = "0.1.0"
-dependencies = [
- "ap-2026-common-code",
-]
 
 [[package]]
 name = "rustdoit-lucarchive-island2"
 version = "0.1.0"
 dependencies = [
  "ap-2026-common-code",
+ "proptest",
 ]
 
 [[package]]
@@ -590,7 +588,6 @@ name = "rustodit-lucarchive-island1"
 version = "0.1.0"
 dependencies = [
  "ap-2026-common-code",
- "proptest",
 ]
 
 [[package]]
