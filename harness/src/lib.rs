@@ -1,16 +1,28 @@
 //! Game harness: builds the Chart, spawns the 6 Ship threads via `admiralty::play`,
 //! and prints the final summary.
 
+use std::io::Write;
+
 pub mod cli;
 pub mod fleet;
 
 use admiralty::CartographerMain;
+use admiralty::ShipMain;
 use admiralty::protocol::{Chart, Outcome, Report, StartError, WelcomeMap};
 use admiralty::record::GameRecord;
-use admiralty::ShipMain;
 use common::shared::Round;
 
-use crate::cli::Config;
+use crate::cli::{Command, Config, USAGE};
+
+/// Exit codes of the `rustdoit-harness` binary.
+pub mod exit {
+    /// The game was played (or the help was printed).
+    pub const OK: u8 = 0;
+    /// The world could not be generated, so no game started.
+    pub const START_FAILED: u8 = 1;
+    /// The command line was invalid; nothing was played.
+    pub const BAD_COMMAND_LINE: u8 = 2;
+}
 
 /// The Chart the harness plays on: our Chart, with the group's Islands.
 pub type GameChart = rustdoit_chart::Chart<rustdoit_chart::GroupRoster>;
@@ -60,4 +72,43 @@ pub fn run_game_with<C: Chart>(
         record,
         history,
     })
+}
+
+/// The whole binary, testable: parses `args`, plays one game with the Ships
+/// from `ships` (called only for a valid command line), writes the outcome to
+/// `out` and every error to `err`. Returns the process exit code from [`exit`].
+pub fn execute<C, I, S, O, E>(
+    args: I,
+    ships: impl FnOnce() -> Vec<ShipMain<WelcomeMap>>,
+    out: &mut O,
+    err: &mut E,
+) -> u8
+where
+    C: Chart,
+    I: IntoIterator<Item = S>,
+    S: Into<String>,
+    O: Write,
+    E: Write,
+{
+    let config = match cli::parse(args) {
+        Ok(Command::Run(config)) => config,
+        Ok(Command::Help) => {
+            let _ = writeln!(out, "{USAGE}");
+            return exit::OK;
+        }
+        Err(e) => {
+            let _ = writeln!(err, "error: {e}\n\n{USAGE}");
+            return exit::BAD_COMMAND_LINE;
+        }
+    };
+    match run_game::<C>(&config, ships()) {
+        Ok(report) => {
+            let _ = writeln!(out, "{:?}", report.outcome);
+            exit::OK
+        }
+        Err(e) => {
+            let _ = writeln!(err, "error: {e}");
+            exit::START_FAILED
+        }
+    }
 }
