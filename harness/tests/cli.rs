@@ -66,5 +66,8 @@ fn rejects_unknown_missing_bad_and_repeated_options() {
         })
     );
     assert!(parse(["--mode", "fast"]).is_err());
-    assert_eq!(parse(["--rounds", "1", "--rounds", "2"]), Err(CliError::DuplicateFlag("--rounds")));
+    assert_eq!(
+        parse(["--rounds", "1", "--rounds", "2"]),
+        Err(CliError::DuplicateFlag("--rounds"))
+    );
 }

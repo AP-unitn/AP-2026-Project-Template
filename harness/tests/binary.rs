@@ -23,14 +23,14 @@ fn help_prints_the_usage() {
     let (code, out, err) = execute(&["--help"]);
     assert_eq!(code, exit::OK);
     assert!(out.starts_with("usage: rustdoit-harness"));
-    assert!(err.is_empty());
+    assert_eq!(err, "");
 }
 
 #[test]
 fn a_bad_command_line_plays_nothing() {
     let (code, out, err) = execute(&["--rounds", "many"]);
     assert_eq!(code, exit::BAD_COMMAND_LINE);
-    assert!(out.is_empty());
+    assert_eq!(out, "");
     assert!(err.contains("invalid value `many` for `--rounds`"));
     assert!(err.contains("usage:"));
 }
@@ -39,7 +39,7 @@ fn a_bad_command_line_plays_nothing() {
 fn a_world_that_cannot_be_generated_is_reported() {
     let (code, out, err) = execute(&["--radius", "2"]);
     assert_eq!(code, exit::START_FAILED);
-    assert!(out.is_empty());
+    assert_eq!(out, "");
     assert!(err.contains("generation failed"), "stderr: {err}");
 }
 

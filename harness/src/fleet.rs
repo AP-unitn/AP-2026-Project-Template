@@ -11,7 +11,6 @@ use common::shiptrait::ship_trait::ShipTrait;
 use rustdoit_ship::RustDoItShip;
 
 /// The Ship that plays in `ship`'s slot: La Ciurma in the six real slots.
-#[must_use]
 pub fn slot(ship: ShipId) -> ShipMain<WelcomeMap> {
     match ship.0 {
         0..=5 => ship_main::<WelcomeMap, RustDoItShip<WelcomeMap>>(),
@@ -26,7 +25,6 @@ pub fn fleet() -> Vec<ShipMain<WelcomeMap>> {
 }
 
 /// A `ShipMain` that always replies with `Hold`.
-#[must_use]
 pub fn hold() -> ShipMain<WelcomeMap> {
     ship_main::<WelcomeMap, HoldShip<WelcomeMap>>()
 }

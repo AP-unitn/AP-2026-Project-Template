@@ -538,7 +538,6 @@ dependencies = [
  "admiralty",
  "ap-2026-common-code",
  "ap-2026-common-code-logging",
- "cartographer",
  "crossbeam-channel",
  "rustdoit-chart",
  "rustdoit-ship",

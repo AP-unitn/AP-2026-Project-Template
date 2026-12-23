@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use common::shared::{Params, Seed, TurnMode};
 
-/// The default game seed: the ASCII bytes of "RustDoIt", fixed so bare runs are reproducible.
+/// The default game seed: the ASCII bytes of `RustDoIt`, fixed so bare runs are reproducible.
 pub const DEFAULT_SEED: Seed = 0x5275_7374_446F_4974;
 
 /// The help text, printed for `--help` and after a bad command line.
