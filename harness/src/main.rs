@@ -7,15 +7,15 @@ use std::process::ExitCode;
 
 use admiralty::play;
 use admiralty::protocol::Chart as _;
-use common::shared::{Params, Seed, ShipId, TurnMode};
+use common::shared::{Params, Seed, TurnMode};
 use harness::GameChart;
-use harness::fleet::hold;
+use harness::fleet::fleet;
 
 // fixed, so that every run plays the same game
 const SEED: Seed = 1;
 
 fn main() -> ExitCode {
-    let ships = ShipId::ALL.into_iter().map(|_| hold()).collect();
+    let ships = fleet();
     // `Some(Box::new(drop))` rather than `None`: without a Cartographer the engine would warn every round
     match play::<GameChart>(
         SEED,

@@ -6,7 +6,24 @@ use common::geometry::Map;
 use common::messages::harness_prelude::{
     Action, AdmiraltyToShip, CommsOutcome, ShipChannelManager, ShipMessageManager, ShipToAdmiralty,
 };
+use common::shared::ShipId;
 use common::shiptrait::ship_trait::ShipTrait;
+use rustdoit_ship::RustDoItShip;
+
+/// The Ship that plays in `ship`'s slot: La Ciurma in the six real slots.
+#[must_use]
+pub fn slot(ship: ShipId) -> ShipMain<WelcomeMap> {
+    match ship.0 {
+        0..=5 => ship_main::<WelcomeMap, RustDoItShip<WelcomeMap>>(),
+        _ => hold(),
+    }
+}
+
+/// One `ShipMain` per slot, in `ShipId::ALL` order.
+#[must_use]
+pub fn fleet() -> Vec<ShipMain<WelcomeMap>> {
+    ShipId::ALL.into_iter().map(slot).collect()
+}
 
 /// A `ShipMain` that always replies with `Hold`.
 #[must_use]
