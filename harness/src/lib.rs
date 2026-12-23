@@ -24,6 +24,8 @@ pub mod exit {
     pub const BAD_COMMAND_LINE: u8 = 2;
     /// The replay did not match the game, or the world could not be regenerated for it.
     pub const REPLAY_DIVERGED: u8 = 3;
+    /// The record could not be written to the `--record` path.
+    pub const RECORD_FAILED: u8 = 4;
 }
 
 /// What the replay of a game found.
@@ -157,12 +159,21 @@ where
         }
     };
     let _ = writeln!(out, "{:?}", report.outcome);
+    // the summary is printed even when the record cannot be written
+    let mut code = exit::OK;
+    if let Some(path) = &config.record
+        && let Err(e) = std::fs::write(path, format!("{:#?}\n", report.record))
+    {
+        let _ = writeln!(err, "error: cannot write the record to {}: {e}", path.display());
+        code = exit::RECORD_FAILED;
+    }
     match report.replay {
-        ReplayCheck::Skipped => exit::OK,
+        ReplayCheck::Skipped => code,
         ReplayCheck::Matches => {
             let _ = writeln!(out, "replay: matches");
-            exit::OK
+            code
         }
+        // a replay failure takes priority over a record failure
         ReplayCheck::Diverged { round } => {
             let _ = writeln!(err, "replay: diverges at round index {round}");
             exit::REPLAY_DIVERGED

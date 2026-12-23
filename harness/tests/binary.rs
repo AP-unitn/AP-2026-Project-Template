@@ -49,3 +49,43 @@ fn a_game_prints_its_outcome() {
     assert_eq!(code, exit::OK, "stderr: {err}");
     assert!(out.starts_with("Some(RoundCap"), "stdout: {out}");
 }
+
+fn temp_path(name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("rustdoit-harness-{}-{name}", std::process::id()))
+}
+
+#[test]
+fn a_record_is_written_to_the_given_path() {
+    let path = temp_path("record.txt");
+    let text = path.to_string_lossy().into_owned();
+    let (code, out, err) = execute(&[
+        "--rounds",
+        "3",
+        "--deadline",
+        "100",
+        "--seed",
+        "7",
+        "--record",
+        &text,
+        "--verify-replay",
+    ]);
+    let record = std::fs::read_to_string(&path);
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(code, exit::OK, "stderr: {err}");
+    assert!(out.ends_with("replay: matches\n"), "stdout: {out}");
+    let record = record.expect("the record was written");
+    assert!(record.contains("seed: 7"));
+    assert_eq!(record.matches("RoundRecord").count(), 3);
+}
+
+#[test]
+fn a_record_that_cannot_be_written_still_prints_the_outcome() {
+    let dir = temp_path("dir");
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let text = dir.to_string_lossy().into_owned();
+    let (code, out, err) = execute(&["--rounds", "1", "--record", &text]);
+    let _ = std::fs::remove_dir(&dir);
+    assert_eq!(code, exit::RECORD_FAILED);
+    assert!(out.starts_with("Some(RoundCap"), "stdout: {out}");
+    assert!(err.contains("cannot write the record"), "stderr: {err}");
+}

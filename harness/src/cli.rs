@@ -1,6 +1,7 @@
 //! Game configuration and the command line that sets it. Parsing does no I/O.
 
 use std::fmt;
+use std::path::PathBuf;
 
 use common::shared::{Params, Seed, TurnMode};
 
@@ -17,6 +18,7 @@ usage: rustdoit-harness [options]
 --deadline <ms>   round deadline in milliseconds (default 500)
 --radius <n>      archipelago radius (default 12)
 --islands <n>     number of Islands, hence of Clues (default 8)
+--record <path>   write the game record there (it holds the seed)
 --verify-replay   replay the game on a fresh Chart and compare the reports
 --help            print this message";
 
@@ -31,6 +33,8 @@ pub struct Config {
     pub params: Params,
     /// Whether to replay the finished game from its record and compare.
     pub verify_replay: bool,
+    /// Where to write the game record, if anywhere.
+    pub record: Option<PathBuf>,
 }
 
 impl Default for Config {
@@ -40,6 +44,7 @@ impl Default for Config {
             mode: TurnMode::Simultaneous,
             params: Params::default(),
             verify_replay: false,
+            record: None,
         }
     }
 }
@@ -85,13 +90,14 @@ impl fmt::Display for CliError {
 impl std::error::Error for CliError {}
 
 // (option, takes a value)
-const FLAGS: [(&str, bool); 7] = [
+const FLAGS: [(&str, bool); 8] = [
     ("--seed", true),
     ("--mode", true),
     ("--rounds", true),
     ("--deadline", true),
     ("--radius", true),
     ("--islands", true),
+    ("--record", true),
     ("--verify-replay", false),
 ];
 
@@ -140,6 +146,7 @@ where
             "--deadline" => config.params.round_deadline_ms = value.parse().map_err(|_| bad())?,
             "--radius" => config.params.archipelago_radius = value.parse().map_err(|_| bad())?,
             "--islands" => config.params.island_count = value.parse().map_err(|_| bad())?,
+            "--record" => config.record = Some(PathBuf::from(value)),
             // "--verify-replay" takes no value and was handled above
             _ => {}
         }
