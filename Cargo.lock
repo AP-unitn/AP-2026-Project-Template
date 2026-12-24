@@ -12,8 +12,6 @@ dependencies = [
  "proptest",
  "rustdoit-chart",
  "rustdoit-ship",
- "rustdoit-chart",
- "rustdoit-ship",
 ]
 
 [[package]]

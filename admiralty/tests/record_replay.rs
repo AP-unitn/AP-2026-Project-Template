@@ -58,7 +58,7 @@ fn events(reports: &[Report]) -> Vec<Event> {
 fn new_record_is_empty_and_keeps_seed_and_params() {
     let p = Params::default().with_round_cap(10);
     let r = GameRecord::new(42, p);
-    assert!(r.rounds.is_empty());
+    assert_eq!(r.rounds, vec![]);
     assert_eq!((r.seed, r.params), (42, p));
 }
 
@@ -80,7 +80,10 @@ fn round_record_keeps_order_and_real_sender() {
 
 #[test]
 fn replay_of_an_empty_record_is_empty() {
-    assert!(replay::<FakeChart>(&record(1, Vec::new())).unwrap().is_empty());
+    assert_eq!(
+        replay::<FakeChart>(&record(1, Vec::new())).unwrap(),
+        Vec::<Vec<Report>>::new()
+    );
 }
 
 #[test]
@@ -132,11 +135,15 @@ fn a_refused_action_is_skipped_not_panicking() {
         )],
     ))
     .unwrap();
-    assert!(out[0].is_empty());
+    assert_eq!(out[0], vec![]);
 }
 
+// The declaration ends the game, but `replay` still calls `advance_round`,
+// as the engine does: its events are the only record of the round, so the
+// `Declared` event must come out of it. (This test used to be called
+// `game_over_skips_advance_round`, the opposite of what it checks.)
 #[test]
-fn game_over_skips_advance_round() {
+fn a_declaration_is_reported_by_advance_round() {
     let out = replay::<FakeChart>(&record(1, vec![round_of(1, &[(0, Action::Declare)])])).unwrap();
     assert_eq!(
         events(&out[0]),
