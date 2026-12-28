@@ -15,3 +15,11 @@ mod params;
     expect(dead_code, reason = "called by Chart::generate, which is not written yet")
 )]
 mod seeds;
+
+#[allow(
+    dead_code,
+    unused_variables,
+    unreachable_code,
+    reason = "Some methods are yet to be implemented (issue #8)"
+)]
+mod state;
