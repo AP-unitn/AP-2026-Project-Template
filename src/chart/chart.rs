@@ -49,7 +49,7 @@ impl<T: Debug + Send> KeyedSource for ShipTable<T> {
             self.entries
                 .iter()
                 .enumerate()
-                .map(|(index, value)| (ShipId(index as u8), value))
+                .map(|(index, value)| (ShipId(index as u8), value)),
         )
     }
 
@@ -62,7 +62,7 @@ impl<T: Debug + Send> KeyedSource for ShipTable<T> {
     /// Always, for now: the body is `todo!()`. Once implemented, it must not panic
     /// for ids outside `0..6` either (decide what to return for them).
     fn get(&self, key: Self::Key) -> &Self::Value {
-        &self.entries.get(key.0 as usize).unwrap_or(&None)
+        self.entries.get(usize::from(key.0)).unwrap_or(&None)
     }
 }
 
@@ -499,21 +499,32 @@ impl FirestartersChart {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn can_see(&self, viewer: ShipId, target: ShipId) -> bool {
-        if let Some(viewer_ship) = self.status_of(viewer) 
-            && let Some(target_ship) = self.status_of(target) {
-            match view_ship {
-                ShipStatus::Afloat {viewer_position, ..} => {
-                    match target_ship {
-                        ShipStatus::Afloat {target_position, ..} => {
-                            visible(&self.map, viewer_position, target_position, self.params.vision_range)
-                        },
-                        _ => {},
-                    }
-                },
-                _ => {},
+        if let ShipStatus::Afloat {
+            position: viewer_position,
+            ally: ally_ship,
+            ..
+        } = self.status_of(viewer)
+            && let ShipStatus::Afloat {
+                position: target_position,
+                ..
+            } = self.status_of(target)
+        {
+            if visible(&self.map, viewer_position, target_position, self.params.vision_range) {
+                return true;
             }
-        }    
-        None
+
+            if let Some(ally_ship) = ally_ship
+                && let ShipStatus::Afloat {
+                    position: ally_position,
+                    ..
+                } = self.status_of(ally_ship)
+                && visible(&self.map, ally_position, target_position, self.params.vision_range)
+            {
+                return true;
+            }
+        }
+
+        false
     }
 
     /// Returns the Island whose coast `cell` touches, if any.
@@ -639,20 +650,21 @@ impl FirestartersChart {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn status_of(&self, ship: ShipId) -> ShipStatus {
-        let ship_state = self.ship(ship).unwrap();
+        let ship_state = self.ship(ship).expect("ship ID must be valid");
+
         match ship_state.hull {
-            0 => ShipStatus::Sunk{
-                sunk_round: ship_state.sunk_round.unwrap(),
-                full_strength_clues_at_sinking: ship_state.full_clues as usize,
+            0 => ShipStatus::Sunk {
+                sunk_round: ship_state.sunk_round.expect("sunk ship must have a sinking round"),
+                full_strength_clues_at_sinking: usize::from(ship_state.full_clues),
             },
-            _ => ShipStatus::Afloat{
-                position: ship_state.position.unwrap(),
+            _ => ShipStatus::Afloat {
+                position: ship_state.position.expect("afloat ship must have a position"),
                 hull: ship_state.hull,
                 moored: ship_state.moored_at.is_some(),
-                ally: ship_state.ally, 
+                ally: ship_state.ally,
                 owned_clues: ship_state.clues.clone(),
             },
-        }   
+        }
     }
 
     fn try_generate(seed: Seed, params: &Params) -> Result<Self, GenError> {
@@ -868,7 +880,22 @@ impl Chart for FirestartersChart {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn advance_round(&mut self) -> Vec<Report> {
-        todo!()
+        self.round += 1;
+
+        for island in self.islands.values_mut() {
+            island.round_advance(self.round);
+        }
+
+        if self.round > self.params.round_cap && self.outcome.is_none() {
+            self.outcome = Some(Outcome::RoundCap {
+                ranking: self.ranking(),
+            });
+        }
+
+        let reports = self.pending_reports.clone();
+        self.history.append(&mut self.pending_reports);
+
+        reports
     }
 
     /// What `ship` may see; `None` for an unknown id.
@@ -879,32 +906,19 @@ impl Chart for FirestartersChart {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn view_for(&self, ship: ShipId) -> Option<ShipView> {
+        self.ship(ship)?;
 
-
-        if let Some(ship_state) = self.ship(ship) {
-            let mut ship_position = ShipTable::<Cell> {
-                entries: [None; SHIP_COUNT],
-            };
-
-            for index in 0..SHIP_COUNT {
+        let ship_position = ShipTable {
+            entries: std::array::from_fn(|index| {
                 let target = ShipId(index as u8);
-                match self.status_of(target) {
-                    ShipStatus::Afloat {position, ..} => {
-                        if self.can_see(ship, target) {
-                            ship_position.entries[index] = ship_state.position;
-                        }
-                    },
-                    _ => {},
-                };
-            }
+                self.ships[index].position.filter(|_| self.can_see(ship, target))
+            }),
+        };
 
-            Some(ShipView{
-                ship_position: Box::new(ship_position),
-                ship_status: self.status_of(ship),
-            })
-        } else {
-            None
-        }
+        Some(ShipView {
+            ship_position: Box::new(ship_position),
+            ship_status: self.status_of(ship),
+        })
     }
 
     /// Everything, for a spectator.
@@ -915,27 +929,15 @@ impl Chart for FirestartersChart {
     /// # Panics
     /// Always, for now: the body is `todo!()`.
     fn spectator_view(&self) -> SpectatorView {
-
-        let mut ship_position = ShipTable::<Cell>{
-            entries: [None; SHIP_COUNT],
-        };
-        let mut ship_views = ShipTable::<ShipView>{
-            entries: [const {None}; SHIP_COUNT],
+        let ship_position = ShipTable {
+            entries: self.ships.each_ref().map(|ship| ship.position),
         };
 
-        for index in 0..SHIP_COUNT{
-            let ship = ShipId(index as u8);
-            let ship_status = self.status_of(ship);
-            match ship_status {
-                ShipStatus::Afloat {position, ..} => {
-                    ship_position.entries[index] = Some(position);
-                    ship_views.entries[index] = self.view_for(ship);
-                },
-                _ => {},
-            };            
-        }
+        let ship_views = ShipTable {
+            entries: std::array::from_fn(|index| self.view_for(ShipId(index as u8))),
+        };
 
-        SpectatorView{
+        SpectatorView {
             ship_position: Box::new(ship_position),
             ship_views: Box::new(ship_views),
             events: self.history.clone(),
